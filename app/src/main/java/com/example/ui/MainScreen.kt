@@ -181,7 +181,6 @@ import com.example.ui.components.ImportSingleChoiceDialog
 import com.example.ui.components.JsonExportActionDialog
 import com.example.ui.components.NotebookManagerDialog
 import com.example.ui.components.NotebookSwitcher
-import com.example.ui.components.PostImportApiKeyDialog
 import com.example.ui.components.PrintExportDialog
 import com.example.ui.components.SelectNotebooksExportDialog
 import com.example.ui.components.SentenceResultView
@@ -1106,7 +1105,12 @@ fun MainScreen(
             onImportHistoryFile = { uri -> viewModel.onImportHistoryFile(uri) },
             onReplaceHistoryOnImportChange = { replace -> viewModel.setReplaceHistoryOnImport(replace) },
             onDismissImportStatus = { viewModel.clearImportStatusMessage() },
-            activeNotebookName = uiState.activeNotebook?.name ?: com.example.data.notebook.NotebookRepository.PLACEHOLDER_NOTEBOOK_NAME,
+            activeNotebookName = uiState.activeNotebook?.name
+                ?: if (uiState.primaryNotebooksLoadState == com.example.data.notebook.PrimaryNotebooksLoadState.LOADED) {
+                    com.example.data.notebook.NotebookRepository.PLACEHOLDER_NOTEBOOK_NAME
+                } else {
+                    ""
+                },
             onRenameNotebook = { newName ->
                 uiState.activeNotebook?.let { viewModel.renameNotebook(it.id, newName) }
             },
@@ -1144,7 +1148,8 @@ fun MainScreen(
             },
             appLanguage = uiState.appLanguage,
             initialThemeColorId = uiState.selectedTheme.id,
-            initialThemeMode = uiState.themeMode
+            initialThemeMode = uiState.themeMode,
+            errorMessage = uiState.createNotebookError
         )
     }
 
@@ -1167,9 +1172,16 @@ fun MainScreen(
             permissionState = uiState.deletionPermissionState,
             onConfirmAppOwned = {
                 viewModel.grantAppOwnedDeletionPermission()
-                val targetNb = uiState.allNotebooks.find { it.name == pendingDeleteName }
-                if (targetNb != null) {
-                    viewModel.deleteNotebook(targetNb.id)
+                val pendingIds = uiState.pendingDeletePrimaryNotebookIds
+                if (pendingIds.size > 1) {
+                    viewModel.deleteSelectedPrimaryNotebooks(pendingIds)
+                } else if (pendingIds.size == 1) {
+                    viewModel.deleteNotebook(pendingIds.first())
+                } else {
+                    val targetNb = uiState.allNotebooks.find { it.name == pendingDeleteName }
+                    if (targetNb != null) {
+                        viewModel.deleteNotebook(targetNb.id)
+                    }
                 }
             },
             onRequestExternalSaf = {
@@ -1218,6 +1230,20 @@ fun MainScreen(
                 Button(onClick = { viewModel.dismissDeleteNotebookError() }) {
                     Text(strings.confirm)
                 }
+            },
+            dismissButton = if (uiState.deletionPermissionState.storageType == com.example.data.notebook.PrimaryStorageType.EXTERNAL_SAF) {
+                {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.dismissDeleteNotebookError()
+                            deletePermissionFolderLauncher.launch(null)
+                        }
+                    ) {
+                        Text(strings.reselectPrimaryFolderAction)
+                    }
+                }
+            } else {
+                null
             }
         )
     }
@@ -1379,25 +1405,6 @@ fun MainScreen(
             },
             onDismiss = {
                 viewModel.dismissImportMultiChoice()
-            },
-            appLanguage = uiState.appLanguage
-        )
-    }
-
-    // Post-Import API Key Configuration Dialog
-    uiState.postImportApiKeyPrompt?.let { prompt ->
-        PostImportApiKeyDialog(
-            notebookName = prompt.notebookName,
-            provider = prompt.provider,
-            modelId = prompt.modelId,
-            onSaveApiKey = { key ->
-                viewModel.savePostImportApiKey(key)
-            },
-            onOpenFullSettings = {
-                viewModel.openSettingsFromPostImport()
-            },
-            onSkip = {
-                viewModel.dismissPostImportApiKeyPrompt()
             },
             appLanguage = uiState.appLanguage
         )

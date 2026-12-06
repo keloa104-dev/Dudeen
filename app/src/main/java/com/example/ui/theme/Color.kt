@@ -245,8 +245,8 @@ val GeoOnError: Color
     get() = MaterialTheme.colorScheme.onError
 
 // Static fallback values for non-composable usages if any
-val DefaultGeoPrimary = Color(0xFF6A7A7A)
-val DefaultGeoBackground = Color(0xFFF5F7F7)
+val DefaultGeoPrimary = Color(0xFF5A7A5A)
+val DefaultGeoBackground = Color(0xFFF4F5F4)
 val DefaultGeoSurface = Color(0xFFFFFFFF)
 
 // Gender Accents (consistent grammatical color convention - fixed semantic labels)

@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
@@ -425,11 +426,13 @@ fun NotebookManagerDialog(
     val strings = remember(appLanguage) { AppStrings.get(appLanguage) }
     val palette = rememberNotebookDialogPalette()
 
-    LaunchedEffect(Unit) {
-        onStorageTabSelected()
-    }
+    var skipInitialTabRefresh by remember { mutableStateOf(true) }
     LaunchedEffect(selectedSection, selectedStorageTab) {
-        onStorageTabSelected()
+        if (skipInitialTabRefresh) {
+            skipInitialTabRefresh = false
+        } else {
+            onStorageTabSelected()
+        }
     }
 
     val jsonPickerLauncher = rememberLauncherForActivityResult(
@@ -523,55 +526,45 @@ fun NotebookManagerDialog(
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 if (onManualSyncClick != null) {
-                                    Surface(
+                                    IconButton(
                                         onClick = { if (!isSyncing) onManualSyncClick() },
                                         enabled = !isSyncing,
-                                        shape = CircleShape,
-                                        color = palette.cardSurfaceSubtle.copy(alpha = 0.9f),
-                                        border = BorderStroke(1.dp, palette.cardBorder),
                                         modifier = Modifier
-                                            .size(width = 52.dp, height = 48.dp)
+                                            .size(44.dp)
                                             .testTag("sync_all_notebook_manager_button")
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            if (isSyncing) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(18.dp),
-                                                    strokeWidth = 2.dp,
-                                                    color = palette.primary
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Default.Sync,
-                                                    contentDescription = strings.syncDiscoverDesc,
-                                                    tint = palette.primary,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
+                                        if (isSyncing) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                strokeWidth = 2.dp,
+                                                color = palette.primary
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.Sync,
+                                                contentDescription = strings.syncDiscoverDesc,
+                                                tint = palette.primary,
+                                                modifier = Modifier.size(24.dp)
+                                            )
                                         }
                                     }
                                 }
 
-                                Surface(
+                                IconButton(
                                     onClick = onDismiss,
-                                    shape = CircleShape,
-                                    color = palette.cardSurfaceSubtle.copy(alpha = 0.9f),
-                                    border = BorderStroke(1.dp, palette.cardBorder),
                                     modifier = Modifier
-                                        .size(width = 52.dp, height = 48.dp)
+                                        .size(44.dp)
                                         .testTag("close_notebook_manager_button")
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = strings.exitDialogDesc,
-                                            tint = palette.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = strings.exitDialogDesc,
+                                        tint = palette.onSurfaceVariant,
+                                        modifier = Modifier.size(24.dp)
+                                    )
                                 }
                             }
                         }
@@ -1032,10 +1025,16 @@ private fun NotebooksWorkspaceSection(
     }
 
     val allExternalEntries = remember(externalFolderScans, backupNotebooks) {
-        if (externalFolderScans.isNotEmpty()) {
+        val raw = if (externalFolderScans.isNotEmpty()) {
             externalFolderScans.flatMap { it.entries }
         } else {
             backupNotebooks.filter { it.sourceType == BackupNotebookSourceType.EXTERNAL_FOLDER }
+        }
+        raw.filter { entry ->
+            entry.sourceType == BackupNotebookSourceType.EXTERNAL_FOLDER &&
+                !entry.uniqueKey.startsWith("shield::", ignoreCase = true) &&
+                !NotebookRepository.isCombinedShieldBackupFileName(entry.fileName) &&
+                entry.displayName.isNotBlank()
         }
     }
 
@@ -1051,7 +1050,7 @@ private fun NotebooksWorkspaceSection(
         // Compact Horizontal Quick-Action Strip (New Book | JSON Import)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             QuickActionPillCard(
@@ -1218,14 +1217,18 @@ private fun NotebooksWorkspaceSection(
                                     palette = palette,
                                     strings = strings
                                 )
-                                HorizontalDivider(thickness = 0.8.dp, color = palette.divider)
                             }
 
                             LazyColumn(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f, fill = false),
-                                contentPadding = PaddingValues(10.dp),
+                                contentPadding = PaddingValues(
+                                    start = 10.dp,
+                                    end = 10.dp,
+                                    top = if (selectedPrimaryIds.isNotEmpty()) 8.dp else 10.dp,
+                                    bottom = 10.dp
+                                ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(notebooks, key = { it.id }) { notebook ->
@@ -1390,14 +1393,18 @@ private fun NotebooksWorkspaceSection(
                                     palette = palette,
                                     strings = strings
                                 )
-                                HorizontalDivider(thickness = 0.8.dp, color = palette.divider)
                             }
 
                             LazyColumn(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f, fill = false),
-                                contentPadding = PaddingValues(10.dp),
+                                contentPadding = PaddingValues(
+                                    start = 10.dp,
+                                    end = 10.dp,
+                                    top = if (selectedExternalKeys.isNotEmpty()) 8.dp else 10.dp,
+                                    bottom = 10.dp
+                                ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 if (externalFolderScans.isNotEmpty()) {
@@ -1625,123 +1632,83 @@ private fun BulkSelectionActionBar(
     onSelectAll: () -> Unit,
     onDeselectAll: () -> Unit,
     onDeleteSelected: () -> Unit,
-    onDeleteAll: () -> Unit,
+    onDeleteAll: () -> Unit = {},
     palette: NotebookDialogPalette,
     strings: SettingsStrings
 ) {
-    val allSelected = totalCount > 0 && selectedCount == totalCount
-    Column(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.cardSurfaceSubtle)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(start = 10.dp, end = 10.dp, top = 8.dp)
             .testTag("bulk_selection_action_bar"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        shape = ControlMetrics.panel,
+        color = palette.cardSurface,
+        border = BorderStroke(1.dp, palette.cardBorder)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.primaryContainer.copy(alpha = 0.28f))
+                .padding(start = 12.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = strings.selectionCountLabel(selectedCount),
-                fontSize = 12.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                color = palette.primary
+                color = palette.onPrimaryContainer
             )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                OutlinedButton(
-                    onClick = if (allSelected) onDeselectAll else onSelectAll,
-                    shape = ControlMetrics.shape,
-                    border = BorderStroke(1.dp, palette.cardBorder),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                // 1. Select All (Icon only, same color as Deselect)
+                IconButton(
+                    onClick = onSelectAll,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
+                        .size(44.dp)
                         .testTag("bulk_select_all_button")
                 ) {
-                    Text(
-                        text = if (allSelected) strings.none else strings.selectAllButton,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.onSurface
+                    Icon(
+                        imageVector = Icons.Default.SelectAll,
+                        contentDescription = strings.selectAllButton,
+                        tint = palette.primary,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
 
+                // 2. Delete (Red trash bin icon matching Deklo hierarchical error color)
+                IconButton(
+                    onClick = onDeleteSelected,
+                    enabled = selectedCount > 0,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("bulk_delete_selected_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = strings.deleteSelectedButton,
+                        tint = if (selectedCount > 0) palette.error else palette.error.copy(alpha = 0.4f),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                // 3. Deselect (Icon only, same color as Select All)
                 IconButton(
                     onClick = onDeselectAll,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .testTag("bulk_cancel_selection_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = strings.cancel,
-                        tint = palette.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        tint = palette.primary,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(
-                onClick = onDeleteSelected,
-                enabled = selectedCount > 0,
-                shape = ControlMetrics.shape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = palette.error,
-                    contentColor = palette.onError,
-                    disabledContainerColor = palette.cardSurface,
-                    disabledContentColor = palette.onSurfaceVariant.copy(alpha = 0.5f)
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("bulk_delete_selected_button")
-            ) {
-                AutoSizingText(
-                    text = strings.deleteSelectedButton,
-                    maxFontSize = 12.sp,
-                    minFontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (selectedCount > 0) palette.onError else palette.onSurfaceVariant.copy(alpha = 0.5f)
-                )
-            }
-
-            OutlinedButton(
-                onClick = onDeleteAll,
-                enabled = allSelected,
-                shape = ControlMetrics.shape,
-                border = BorderStroke(
-                    1.dp,
-                    if (allSelected) palette.error else palette.cardBorder.copy(alpha = 0.5f)
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = palette.error,
-                    disabledContentColor = palette.onSurfaceVariant.copy(alpha = 0.45f)
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("bulk_delete_all_button")
-            ) {
-                AutoSizingText(
-                    text = strings.deleteAllSelectionButton,
-                    maxFontSize = 12.sp,
-                    minFontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (allSelected) palette.error else palette.onSurfaceVariant.copy(alpha = 0.45f)
-                )
             }
         }
     }
@@ -1817,13 +1784,13 @@ private fun QuickActionPillCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
                     .background(palette.secondaryContainer)
                     .border(1.dp, palette.primary.copy(alpha = 0.45f), CircleShape),
@@ -1833,15 +1800,18 @@ private fun QuickActionPillCard(
                     imageVector = icon,
                     contentDescription = label,
                     tint = palette.primary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
-            AutoSizingText(
+            Text(
                 text = label,
-                maxFontSize = 13.sp,
-                minFontSize = 10.sp,
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = palette.onSurface,
+                maxLines = 2,
+                softWrap = true,
+                overflow = TextOverflow.Visible,
                 modifier = Modifier.weight(1f)
             )
         }

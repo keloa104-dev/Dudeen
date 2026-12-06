@@ -8,8 +8,8 @@ import org.json.JSONObject
  */
 data class NotebookSettings(
     val notebookId: String = "",
-    val notebookName: String = "Deklo",
-    val themeColorId: String = "Dunkelblau",
+    val notebookName: String = "",
+    val themeColorId: String = "nat_fern",
     val themeMode: String = "auto", // "auto", "light", "dark"
     val selectedProvider: String = "GEMINI",
     val selectedModel: String = "",
@@ -102,7 +102,7 @@ data class NotebookSettings(
          * Handles both flat export schema and nested settings.json schema.
          * Guarantees API keys and device storage URIs remain blank.
          */
-        fun parseFromExportSettingsJson(obj: JSONObject, fallbackName: String = "Deklo"): NotebookSettings {
+        fun parseFromExportSettingsJson(obj: JSONObject, fallbackName: String = ""): NotebookSettings {
             return try {
                 if (obj.has("theme") || obj.has("ai")) {
                     // Nested format (from raw settings.json)
@@ -116,8 +116,10 @@ data class NotebookSettings(
                     // Flat export package format
                     NotebookSettings(
                         notebookId = obj.optString("notebookId", obj.optString("notebook_id", "")),
-                        notebookName = fallbackName,
-                        themeColorId = obj.optString("themeColorId", "Schiefer"),
+                        notebookName = obj.optString("notebookName", obj.optString("notebook_name", "")).trim().ifBlank { fallbackName },
+                        themeColorId = obj.optString("themeColorId", "")
+                            .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                            ?: "nat_fern",
                         themeMode = obj.optString("themeMode", "auto"),
                         selectedProvider = obj.optString("selectedProvider", "GEMINI"),
                         selectedModel = obj.optString("selectedModel", ""),
@@ -141,15 +143,18 @@ data class NotebookSettings(
             }
         }
 
-        fun fromJson(jsonString: String, fallbackName: String = "Deklo"): NotebookSettings {
+        fun fromJson(jsonString: String, fallbackName: String = ""): NotebookSettings {
             return try {
                 val root = JSONObject(jsonString)
                 val notebookId = root.optString("notebookId", root.optString("notebook_id", ""))
-                val notebookName = root.optString("notebookName", fallbackName)
+                val notebookName = root.optString("notebookName", root.optString("notebook_name", "")).trim().ifBlank { fallbackName }
 
                 val themeObj = root.optJSONObject("theme")
-                val themeColorId = themeObj?.optString("selectedColor", "Schiefer")
-                    ?: root.optString("themeColorId", "Schiefer")
+                val themeColorId = themeObj?.optString("selectedColor", "")
+                    ?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                    ?: root.optString("themeColorId", "")
+                        .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                    ?: "nat_fern"
                 val themeMode = themeObj?.optString("themeMode", "auto")
                     ?: root.optString("themeMode", "auto")
 
@@ -291,6 +296,7 @@ data class DeletionPermissionState(
 sealed class RenameNotebookResult {
     data class Success(val notebook: Notebook) : RenameNotebookResult()
     object InvalidName : RenameNotebookResult()
+    object ReservedPlaceholderName : RenameNotebookResult()
     data class DuplicateNameConflict(val targetName: String) : RenameNotebookResult() {
         val existingName: String get() = targetName
     }

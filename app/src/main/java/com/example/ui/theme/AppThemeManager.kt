@@ -2540,7 +2540,8 @@ enum class AppThemePackage(
         val ORDERED_THEMES = ALL_THEMES
 
         fun fromId(id: String?): AppThemePackage {
-            val clean = id?.trim() ?: return DUNKELBLAU
+            val clean = id?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                ?: return NAT_FERN
             if (clean.equals("weiss", ignoreCase = true) || clean.equals("weiß", ignoreCase = true)) {
                 return WEISS
             }
@@ -2561,7 +2562,7 @@ enum class AppThemePackage(
                 it.name.lowercase().replace("-", "").replace("_", "").replace(" ", "") == normalized ||
                 it.shortName.lowercase().replace("-", "").replace("_", "").replace(" ", "")
                     .replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss") == normalized
-            } ?: DUNKELBLAU
+            } ?: NAT_FERN
         }
     }
 }
@@ -2576,9 +2577,9 @@ data class ColorGroupCategory(
 /**
  * CompositionLocal providing the current active theme package so any composable
  * can access theme colors dynamically without requiring activity restart.
- * Default theme: SCHIEFER
+ * Default theme: NAT_FERN
  */
-val LocalAppThemePackage = staticCompositionLocalOf { AppThemePackage.SCHIEFER }
+val LocalAppThemePackage = staticCompositionLocalOf { AppThemePackage.NAT_FERN }
 
 /**
  * Direct accessor for current active theme package colors.
@@ -2694,7 +2695,7 @@ class ThemePreferences(context: Context) {
     }
 
     fun getSelectedTheme(): AppThemePackage {
-        val themeName = prefs.getString(KEY_SELECTED_THEME, AppThemePackage.SCHIEFER.id)
+        val themeName = prefs.getString(KEY_SELECTED_THEME, AppThemePackage.NAT_FERN.id)
         return AppThemePackage.fromId(themeName)
     }
 

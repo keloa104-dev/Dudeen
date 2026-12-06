@@ -945,6 +945,11 @@ class SettingsStrings(
         AppLanguage.AR -> "يوجد دفتر ملاحظات باسم '$existingName' بالفعل."
         AppLanguage.DE -> "Ein Notizbuch mit dem Namen '$existingName' existiert bereits."
     }
+    val reservedDekloPlaceholderError: String get() = when (language) {
+        AppLanguage.EN -> "'Deklo' is reserved for the placeholder. Please choose another name."
+        AppLanguage.AR -> "'Deklo' محجوز للعنصر النائب. يرجى اختيار اسم آخر."
+        AppLanguage.DE -> "'Deklo' ist als Platzhalter reserviert. Bitte wählen Sie einen anderen Namen."
+    }
     fun deleteNotebookVerificationFailed(reason: String): String = when (language) {
         AppLanguage.EN -> "Deletion failed: $reason"
         AppLanguage.AR -> "فشل الحذف: $reason"
@@ -1104,6 +1109,26 @@ class SettingsStrings(
         AppLanguage.EN -> "Shield Backup"
         AppLanguage.AR -> "نسخة الدرع"
         AppLanguage.DE -> "Schutz-Backup"
+    }
+    val backupNoSavedNotebooksError: String get() = when (language) {
+        AppLanguage.EN -> "No saved notebooks to back up."
+        AppLanguage.AR -> "لا توجد دفاتر محفوظة للنسخ الاحتياطي."
+        AppLanguage.DE -> "Keine gespeicherten Notizbücher zum Sichern vorhanden."
+    }
+    fun backupCombinedSuccess(destinationCount: Int): String = when (language) {
+        AppLanguage.EN -> "Combined Shield backup saved to $destinationCount location(s)"
+        AppLanguage.AR -> "تم حفظ نسخة الدرع المجمعة في $destinationCount موقع/مواقع"
+        AppLanguage.DE -> "Kombiniertes Schutz-Backup in $destinationCount Speicherort(en) gespeichert"
+    }
+    fun backupCombinedPartialFailure(succeededCount: Int, totalCount: Int, failedNames: String): String = when (language) {
+        AppLanguage.EN -> "Shield backup incomplete ($succeededCount/$totalCount): failed for $failedNames"
+        AppLanguage.AR -> "النسخ الاحتياطي غير مكتمل ($succeededCount/$totalCount): تعذر في $failedNames"
+        AppLanguage.DE -> "Schutz-Backup unvollständig ($succeededCount/$totalCount): Fehler in $failedNames"
+    }
+    val reselectPrimaryFolderAction: String get() = when (language) {
+        AppLanguage.EN -> "Select Primary Folder"
+        AppLanguage.AR -> "تحديد المجلد الأساسي"
+        AppLanguage.DE -> "Primärordner wählen"
     }
 }
 

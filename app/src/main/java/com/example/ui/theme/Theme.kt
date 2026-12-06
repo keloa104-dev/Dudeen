@@ -85,7 +85,7 @@ private fun buildDarkColorScheme(theme: AppThemePackage) = darkColorScheme(
 
 @Composable
 fun MyApplicationTheme(
-    selectedTheme: AppThemePackage = AppThemePackage.SCHIEFER,
+    selectedTheme: AppThemePackage = AppThemePackage.NAT_FERN,
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit,

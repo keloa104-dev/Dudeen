@@ -209,11 +209,16 @@ fun NotebookSwitcher(
                     )
             }
 
-            // Strictly only notebooks from user-selected device backup folders (excluding SYSTEM_BACKUP)
+            // Strictly only notebooks from user-selected external backup folders (excluding SYSTEM_BACKUP and Shield bundle)
             val externalFolderBackups = remember(backupNotebooks, activeNotebook?.id) {
                 val activeId = activeNotebook?.id ?: ""
                 backupNotebooks
-                    .filter { it.sourceType == BackupNotebookSourceType.EXTERNAL_FOLDER }
+                    .filter { entry ->
+                        entry.sourceType == BackupNotebookSourceType.EXTERNAL_FOLDER &&
+                            !entry.uniqueKey.startsWith("shield::", ignoreCase = true) &&
+                            !com.example.data.notebook.NotebookRepository.isCombinedShieldBackupFileName(entry.fileName) &&
+                            entry.displayName.isNotBlank()
+                    }
                     .distinctBy { it.uniqueKey }
                     .map { entry ->
                         val cleanName = com.example.util.ExportSharingManager.stripNotebookPrefix(entry.displayName).trim()
@@ -698,11 +703,12 @@ fun CreateNotebookDialog(
     onDismiss: () -> Unit,
     onCreate: (name: String, themeColorId: String, themeMode: String) -> Unit,
     appLanguage: String = "de",
-    initialThemeColorId: String = "Dunkelblau",
-    initialThemeMode: String = "auto"
+    initialThemeColorId: String = AppThemePackage.NAT_FERN.id,
+    initialThemeMode: String = "auto",
+    errorMessage: String? = null
 ) {
     var notebookName by remember { mutableStateOf("") }
-    var selectedThemeId by remember(initialThemeColorId) { mutableStateOf(initialThemeColorId.ifBlank { "Dunkelblau" }) }
+    var selectedThemeId by remember(initialThemeColorId) { mutableStateOf(initialThemeColorId.ifBlank { AppThemePackage.NAT_FERN.id }) }
     var selectedThemeMode by remember(initialThemeMode) { mutableStateOf(initialThemeMode.ifBlank { "auto" }) }
     val strings = remember(appLanguage) { AppStrings.get(appLanguage) }
     val palette = rememberNotebookDialogPalette()
@@ -760,6 +766,7 @@ fun CreateNotebookDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
+                        isError = errorMessage != null,
                         singleLine = true,
                         maxLines = 1,
                         modifier = Modifier
@@ -772,6 +779,13 @@ fun CreateNotebookDialog(
                             cursorColor = palette.primary
                         )
                     )
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage,
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp
+                        )
+                    }
 
                     // Theme Color Options
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -880,11 +894,13 @@ fun CreateNotebookDialog(
                     confirmLabel = strings.confirm,
                     onCancel = onDismiss,
                     onConfirm = {
-                        val name = notebookName.trim().ifBlank { "Neues Notizbuch" }
-                        onCreate(name, selectedThemeId, selectedThemeMode)
+                        val name = notebookName.trim()
+                        if (name.isNotBlank()) {
+                            onCreate(name, selectedThemeId, selectedThemeMode)
+                        }
                     },
                     palette = palette,
-                    confirmEnabled = notebookName.isNotBlank()
+                    confirmEnabled = notebookName.trim().isNotBlank()
                 )
             },
             containerColor = palette.dialogSurface,
@@ -1665,123 +1681,6 @@ fun ImportMultiChoiceDialog(
                         )
                     }
                 }
-            },
-            containerColor = palette.dialogSurface,
-            shape = ControlMetrics.panel
-        )
-    }
-}
-
-/**
- * Dialog presented after importing a notebook with settings, prompting the user
- * to configure their API key for the AI service or skip.
- */
-@Composable
-fun PostImportApiKeyDialog(
-    notebookName: String,
-    provider: String,
-    modelId: String,
-    onSaveApiKey: (apiKey: String) -> Unit,
-    onOpenFullSettings: () -> Unit,
-    onSkip: () -> Unit,
-    appLanguage: String = "de"
-) {
-    var keyInput by remember { mutableStateOf("") }
-    val strings = remember(appLanguage) { AppStrings.get(appLanguage) }
-    val palette = rememberNotebookDialogPalette()
-
-    CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
-        AlertDialog(
-            onDismissRequest = onSkip,
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.VpnKey,
-                    contentDescription = null,
-                    tint = palette.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = strings.postImportKeyTitle,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.onSurface
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = strings.postImportKeyPrompt(notebookName),
-                        fontSize = 12.5.sp,
-                        color = palette.onSurfaceVariant
-                    )
-
-                    Surface(
-                        shape = ControlMetrics.shape,
-                        color = palette.cardSurface,
-                        border = BorderStroke(1.dp, palette.cardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SmartToy,
-                                contentDescription = null,
-                                tint = palette.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "$provider • $modelId",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = palette.onSurface
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        shape = ControlMetrics.shape,
-                        value = keyInput,
-                        onValueChange = { keyInput = it },
-                        label = { Text(strings.apiKeyPlaceholder) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = palette.primary,
-                            unfocusedBorderColor = palette.cardBorder,
-                            focusedLabelColor = palette.primary,
-                            cursorColor = palette.primary
-                        )
-                    )
-
-                    Text(
-                        text = strings.postImportSecurityNote,
-                        fontSize = 10.5.sp,
-                        color = palette.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                UnifiedTwoButtonBar(
-                    cancelLabel = strings.cancel,
-                    confirmLabel = strings.confirm,
-                    onCancel = onSkip,
-                    onConfirm = {
-                        if (keyInput.isNotBlank()) {
-                            onSaveApiKey(keyInput.trim())
-                        } else {
-                            onOpenFullSettings()
-                        }
-                    },
-                    palette = palette
-                )
             },
             containerColor = palette.dialogSurface,
             shape = ControlMetrics.panel

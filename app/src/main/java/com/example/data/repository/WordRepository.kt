@@ -24,12 +24,16 @@ import com.example.data.remote.GeminiExecutionException
 import com.example.data.GenerationErrorState
 import com.example.data.remote.GeminiDeclensionService
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,6 +50,9 @@ class WordRepository @JvmOverloads constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val historyMutex = Mutex()
+    private val prewarmScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile
+    private var prewarmJob: Job? = null
     @Volatile
     private var inMemoryLiveGeminiCatalog: List<AiModelInfo>? = null
     @Volatile
@@ -1050,10 +1057,10 @@ class WordRepository @JvmOverloads constructor(
                     }
                 }
 
-                if (rawRoomItems != notebookItems) historyDao.replaceAllHistory(notebookItems)
-                withContext(Dispatchers.Default) {
-                    com.example.ui.components.HistoryQuickDetailsCache.prewarm(notebookItems)
+                if (!areRoomAndNotebookHistoriesEquivalent(rawRoomItems, notebookItems)) {
+                    historyDao.replaceAllHistory(notebookItems)
                 }
+                launchPrewarmAsync(notebookItems)
                 return@withLock
             }
 
@@ -1147,14 +1154,51 @@ class WordRepository @JvmOverloads constructor(
         return keyMap.values.sortedByDescending { it.timestamp }
     }
 
-    suspend fun reloadRoomWithItems(items: List<WordHistoryEntity>) = withContext(Dispatchers.IO) {
-        historyMutex.withLock {
-            memoryGrammarCache.clear()
-            historyDao.replaceAllHistory(notebookRepository?.loadActiveHistory() ?: items)
-        }
-        withContext(Dispatchers.Default) {
+    private fun launchPrewarmAsync(items: List<WordHistoryEntity>) {
+        prewarmJob?.cancel()
+        if (items.isEmpty()) return
+        prewarmJob = prewarmScope.launch {
             com.example.ui.components.HistoryQuickDetailsCache.prewarm(items)
         }
+    }
+
+    private fun areRoomAndNotebookHistoriesEquivalent(
+        roomItems: List<WordHistoryEntity>,
+        notebookItems: List<WordHistoryEntity>
+    ): Boolean {
+        if (roomItems.size != notebookItems.size) return false
+        if (roomItems.isEmpty()) return true
+        val comparator = compareByDescending<WordHistoryEntity> { it.timestamp }
+            .thenBy { it.word.trim().lowercase() }
+            .thenBy { it.type.trim().lowercase() }
+        val sortedRoom = roomItems.sortedWith(comparator)
+        val sortedNotebook = notebookItems.sortedWith(comparator)
+        for (i in sortedRoom.indices) {
+            val a = sortedRoom[i]
+            val b = sortedNotebook[i]
+            if (a.word != b.word ||
+                a.type != b.type ||
+                a.data != b.data ||
+                a.timestamp != b.timestamp ||
+                a.gender != b.gender ||
+                a.genderArticle != b.genderArticle ||
+                a.meaningEnglish != b.meaningEnglish ||
+                a.rawJsonResult != b.rawJsonResult ||
+                a.translationLanguage != b.translationLanguage ||
+                a.manualTranslation != b.manualTranslation
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    suspend fun reloadRoomWithItems(items: List<WordHistoryEntity>) = withContext(ioDispatcher) {
+        historyMutex.withLock {
+            memoryGrammarCache.clear()
+            historyDao.replaceAllHistory(items)
+        }
+        launchPrewarmAsync(items)
     }
 
     suspend fun getGrammarFromHistory(entity: WordHistoryEntity): com.example.data.model.GrammarResult = withContext(Dispatchers.Default) {
