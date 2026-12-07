@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -87,7 +89,10 @@ import com.example.data.extractAttemptReport
 import com.example.data.local.WordHistoryEntity
 import com.example.ui.components.entryFrame
 import com.example.ui.components.EntryAction
-import com.example.ui.components.AutoSizingText
+import com.example.ui.components.AdaptiveDialogActionBar
+import com.example.ui.components.DialogActionItem
+import com.example.ui.components.DialogActionStyle
+import com.example.ui.components.DialogSingleLineButtonText
 import com.example.ui.components.FailoverNoticeBanner
 import com.example.ui.components.GenerationErrorBanner
 import com.example.ui.components.HistoryFormatterCache
@@ -162,6 +167,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.GrammarResult
 import com.example.data.model.GrammarType
@@ -184,8 +190,7 @@ import com.example.ui.components.NotebookSwitcher
 import com.example.ui.components.PrintExportDialog
 import com.example.ui.components.SelectNotebooksExportDialog
 import com.example.ui.components.SentenceResultView
-import com.example.ui.components.CompactSpeechSpeedCapsule
-import com.example.ui.components.SpeechSpeedSliderBar
+import com.example.ui.components.UnifiedSpeechSpeedControl
 import com.example.ui.components.VerbConjugationResultView
 import com.example.ui.components.historySectionItems
 import com.example.util.ExportSharingManager
@@ -611,14 +616,11 @@ fun MainScreen(
                                     shape = ControlMetrics.shape,
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier
-                                        .height(ControlMetrics.compact)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .testTag("setup_api_key_banner_button")
                                 ) {
-                                    AutoSizingText(
+                                    DialogSingleLineButtonText(
                                         text = strings.settingsButtonLabel,
-                                        maxFontSize = 12.sp,
-                                        minFontSize = 9.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
                                         color = GeoOnSurface
                                     )
                                 }
@@ -737,25 +739,12 @@ fun MainScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SpeechSpeedSliderBar(
-                                speed = ttsSpeed,
-                                onSpeedChange = { viewModel.setTtsSpeed(it) },
-                                modifier = Modifier.weight(1f),
-                                appLanguage = uiState.appLanguage
-                            )
-                            CompactSpeechSpeedCapsule(
-                                speed = ttsSpeed,
-                                onSpeedChange = { viewModel.setTtsSpeed(it) },
-                                appLanguage = uiState.appLanguage
-                            )
-                        }
+                        UnifiedSpeechSpeedControl(
+                            speed = ttsSpeed,
+                            onSpeedChange = { viewModel.setTtsSpeed(it) },
+                            modifier = Modifier.padding(vertical = 2.dp),
+                            appLanguage = uiState.appLanguage
+                        )
 
 
                     // B4: Subtle auto-dismissing Failover Switch Notice Banner
@@ -982,10 +971,6 @@ fun MainScreen(
                         }
                     )
                 }
-
-                item(key = "bottom_spacer") {
-                    Spacer(modifier = Modifier.height(32.dp))
-                }
             }
 
             if (!uiState.isSearching) {
@@ -994,7 +979,7 @@ fun MainScreen(
                     total = lazyListState.layoutInfo.totalItemsCount,
                     modifier = Modifier.align(Alignment.BottomEnd)
                         .historyTrack(lazyListState)
-                        .padding(end = 2.dp, bottom = 28.dp)
+                        .padding(end = 2.dp, bottom = 4.dp)
                 )
             }
 
@@ -1017,7 +1002,7 @@ fun MainScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 24.dp)
+                    .padding(end = 16.dp, bottom = 12.dp)
             )
         }
     }
@@ -1198,6 +1183,10 @@ fun MainScreen(
         val strings = remember(uiState.appLanguage) { AppStrings.get(uiState.appLanguage) }
         AlertDialog(
             onDismissRequest = { viewModel.dismissRenameNotebookError() },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
             title = {
                 Text(
                     text = strings.renameDialogTitle,
@@ -1206,9 +1195,15 @@ fun MainScreen(
             },
             text = { Text(text = renameErr) },
             confirmButton = {
-                Button(onClick = { viewModel.dismissRenameNotebookError() }) {
-                    Text(strings.confirm)
-                }
+                AdaptiveDialogActionBar(
+                    actions = listOf(
+                        DialogActionItem(
+                            label = strings.confirm,
+                            onClick = { viewModel.dismissRenameNotebookError() },
+                            style = DialogActionStyle.PRIMARY
+                        )
+                    )
+                )
             }
         )
     }
@@ -1217,8 +1212,33 @@ fun MainScreen(
     val deleteErr = uiState.deleteNotebookError
     if (deleteErr != null) {
         val strings = remember(uiState.appLanguage) { AppStrings.get(uiState.appLanguage) }
+        val deleteErrorActions = buildList {
+            if (uiState.deletionPermissionState.storageType == com.example.data.notebook.PrimaryStorageType.EXTERNAL_SAF) {
+                add(
+                    DialogActionItem(
+                        label = strings.reselectPrimaryFolderAction,
+                        onClick = {
+                            viewModel.dismissDeleteNotebookError()
+                            deletePermissionFolderLauncher.launch(null)
+                        },
+                        style = DialogActionStyle.OUTLINED
+                    )
+                )
+            }
+            add(
+                DialogActionItem(
+                    label = strings.confirm,
+                    onClick = { viewModel.dismissDeleteNotebookError() },
+                    style = DialogActionStyle.PRIMARY
+                )
+            )
+        }
         AlertDialog(
             onDismissRequest = { viewModel.dismissDeleteNotebookError() },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
             title = {
                 Text(
                     text = strings.deleteNotebookDialogTitle,
@@ -1227,23 +1247,7 @@ fun MainScreen(
             },
             text = { Text(text = deleteErr) },
             confirmButton = {
-                Button(onClick = { viewModel.dismissDeleteNotebookError() }) {
-                    Text(strings.confirm)
-                }
-            },
-            dismissButton = if (uiState.deletionPermissionState.storageType == com.example.data.notebook.PrimaryStorageType.EXTERNAL_SAF) {
-                {
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.dismissDeleteNotebookError()
-                            deletePermissionFolderLauncher.launch(null)
-                        }
-                    ) {
-                        Text(strings.reselectPrimaryFolderAction)
-                    }
-                }
-            } else {
-                null
+                AdaptiveDialogActionBar(actions = deleteErrorActions)
             }
         )
     }

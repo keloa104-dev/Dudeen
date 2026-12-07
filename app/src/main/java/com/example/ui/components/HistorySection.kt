@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -91,6 +92,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.WordHistoryEntity
 import com.example.data.model.extractNounQuickDetails
 import com.example.data.model.extractVerbQuickDetails
@@ -615,6 +617,10 @@ fun ClearHistoryConfirmDialog(
     val strings = remember(appLanguage) { AppStrings.get(appLanguage) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.94f)
+            .widthIn(max = 520.dp),
         shape = ControlMetrics.dialog,
         containerColor = GeoSurface,
         icon = {
@@ -638,51 +644,24 @@ fun ClearHistoryConfirmDialog(
             )
         },
         confirmButton = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.standard),
-                    shape = ControlMetrics.shape,
-                    border = BorderStroke(1.dp, GeoBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GeoOnSurface),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    AutoSizingText(
-                        text = strings.cancel,
-                        maxFontSize = 12.sp,
-                        minFontSize = 10.sp,
-                        color = GeoOnSurface,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.standard)
-                        .testTag("confirm_clear_history"),
-                    shape = ControlMetrics.shape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
+            AdaptiveDialogActionBar(
+                actions = listOf(
+                    DialogActionItem(
+                        label = strings.cancel,
+                        onClick = onDismiss,
+                        style = DialogActionStyle.OUTLINED,
+                        contentColor = GeoOnSurface,
+                        borderColor = GeoBorder
                     ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    AutoSizingText(
-                        text = strings.confirm,
-                        maxFontSize = 12.sp,
-                        minFontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onError,
-                        fontWeight = FontWeight.SemiBold
+                    DialogActionItem(
+                        label = strings.confirm,
+                        onClick = onConfirm,
+                        style = DialogActionStyle.DESTRUCTIVE,
+                        testTag = "confirm_clear_history"
                     )
-                }
-            }
+                ),
+                horizontalSpacing = 10.dp
+            )
         }
     )
 }
@@ -696,6 +675,10 @@ fun DeleteHistoryItemConfirmDialog(
     val strings = remember(appLanguage) { AppStrings.get(appLanguage) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.94f)
+            .widthIn(max = 520.dp),
         shape = ControlMetrics.dialog,
         containerColor = GeoSurface,
         icon = {
@@ -719,51 +702,24 @@ fun DeleteHistoryItemConfirmDialog(
             )
         },
         confirmButton = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.standard),
-                    shape = ControlMetrics.shape,
-                    border = BorderStroke(1.dp, GeoBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GeoOnSurface),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    AutoSizingText(
-                        text = strings.cancel,
-                        maxFontSize = 12.sp,
-                        minFontSize = 10.sp,
-                        color = GeoOnSurface,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.standard)
-                        .testTag("confirm_delete_history_item"),
-                    shape = ControlMetrics.shape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
+            AdaptiveDialogActionBar(
+                actions = listOf(
+                    DialogActionItem(
+                        label = strings.cancel,
+                        onClick = onDismiss,
+                        style = DialogActionStyle.OUTLINED,
+                        contentColor = GeoOnSurface,
+                        borderColor = GeoBorder
                     ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    AutoSizingText(
-                        text = strings.confirm,
-                        maxFontSize = 12.sp,
-                        minFontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onError,
-                        fontWeight = FontWeight.SemiBold
+                    DialogActionItem(
+                        label = strings.confirm,
+                        onClick = onConfirm,
+                        style = DialogActionStyle.DESTRUCTIVE,
+                        testTag = "confirm_delete_history_item"
                     )
-                }
-            }
+                ),
+                horizontalSpacing = 10.dp
+            )
         }
     )
 }

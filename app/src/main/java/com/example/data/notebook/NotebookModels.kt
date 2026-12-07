@@ -1,5 +1,6 @@
 package com.example.data.notebook
 
+import com.example.data.local.WordHistoryEntity
 import org.json.JSONObject
 
 /**
@@ -384,6 +385,12 @@ data class PrimaryNotebooksStartupSnapshot(
     val notebooks: List<Notebook>,
     val activeNotebook: Notebook?,
     val unavailableReason: String? = null
+)
+
+data class PrimaryHistoryDisplayResult(
+    val items: List<WordHistoryEntity>,
+    val usedDisplayCache: Boolean = false,
+    val externalPrimaryUnreachable: Boolean = false
 )
 
 data class BulkDeleteResult(

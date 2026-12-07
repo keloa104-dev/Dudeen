@@ -382,64 +382,37 @@ fun ColorBottomSheet(
             // ==============================================================
             // 5. Action Buttons: Cancel and Apply
             // ==============================================================
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = ControlMetrics.shape,
-                    border = BorderStroke(1.dp, dividerColor),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = textPrimary),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.standard)
-                        .testTag("cancel_color_selection")
-                ) {
-                    AutoSizingText(
-                        text = strings.cancel,
-                        maxFontSize = 12.sp,
-                        minFontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = textPrimary
-                    )
-                }
-
-                val applyBg = previewTheme.tier1Primary(isPreviewDark)
-                val applyContent = if ((0.299f * applyBg.red + 0.587f * applyBg.green + 0.114f * applyBg.blue) > 0.58f) {
-                    Color(0xFF1A1A1A)
-                } else {
-                    Color.White
-                }
-                Button(
-                    onClick = {
-                        onApplyTheme(previewTheme, previewMode)
-                        onDismiss()
-                    },
-                    shape = ControlMetrics.shape,
-                    colors = ButtonDefaults.buttonColors(
+            val applyBg = previewTheme.tier1Primary(isPreviewDark)
+            val applyContent = if ((0.299f * applyBg.red + 0.587f * applyBg.green + 0.114f * applyBg.blue) > 0.58f) {
+                Color(0xFF1A1A1A)
+            } else {
+                Color.White
+            }
+            AdaptiveDialogActionBar(
+                modifier = Modifier.padding(top = 10.dp),
+                actions = listOf(
+                    DialogActionItem(
+                        label = strings.cancel,
+                        onClick = onDismiss,
+                        style = DialogActionStyle.OUTLINED,
+                        testTag = "cancel_color_selection",
+                        contentColor = textPrimary,
+                        borderColor = dividerColor
+                    ),
+                    DialogActionItem(
+                        label = strings.confirm,
+                        onClick = {
+                            onApplyTheme(previewTheme, previewMode)
+                            onDismiss()
+                        },
+                        style = DialogActionStyle.PRIMARY,
+                        testTag = "apply_color_selection",
                         containerColor = applyBg,
                         contentColor = applyContent
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.standard)
-                        .testTag("apply_color_selection")
-                ) {
-                    AutoSizingText(
-                        text = strings.confirm,
-                        maxFontSize = 12.sp,
-                        minFontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = applyContent
                     )
-                }
-            }
+                ),
+                horizontalSpacing = 10.dp
+            )
         }
     }
 }

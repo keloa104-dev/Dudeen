@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +68,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -474,62 +478,38 @@ fun SpeechSpeedSelectionDialog(
                 }
 
                 // Action buttons: [ Abbrechen / Cancel ] [ Bestätigen / Confirm ]
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, GeoBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(ControlMetrics.standard),
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    ) {
-                        AutoSizingText(
-                            text = when (appLanguage.lowercase()) {
-                                "en" -> "Cancel"
-                                "ar" -> "إلغاء"
-                                else -> "Abbrechen"
+                val cancelLabel = when (appLanguage.lowercase()) {
+                    "en" -> "Cancel"
+                    "ar" -> "إلغاء"
+                    else -> "Abbrechen"
+                }
+                val confirmLabel = when (appLanguage.lowercase()) {
+                    "en" -> "Confirm"
+                    "ar" -> "تأكيد"
+                    else -> "Bestätigen"
+                }
+                AdaptiveDialogActionBar(
+                    actions = listOf(
+                        DialogActionItem(
+                            label = cancelLabel,
+                            onClick = onDismiss,
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            borderColor = GeoBorder
+                        ),
+                        DialogActionItem(
+                            label = confirmLabel,
+                            onClick = {
+                                onConfirmSpeed(tempSpeed)
+                                onDismiss()
                             },
-                            maxFontSize = 13.sp,
-                            minFontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            onConfirmSpeed(tempSpeed)
-                            onDismiss()
-                        },
-                        shape = ControlMetrics.shape,
-                        colors = ButtonDefaults.buttonColors(
+                            style = DialogActionStyle.PRIMARY,
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(ControlMetrics.standard),
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    ) {
-                        AutoSizingText(
-                            text = when (appLanguage.lowercase()) {
-                                "en" -> "Confirm"
-                                "ar" -> "تأكيد"
-                                else -> "Bestätigen"
-                            },
-                            maxFontSize = 13.sp,
-                            minFontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimary
                         )
-                    }
-                }
+                    ),
+                    horizontalSpacing = 10.dp
+                )
             }
         }
     }
@@ -1180,15 +1160,295 @@ fun SpeechSpeedSliderBar(
 }
 
 /**
+ * Unified compact speech-speed control reused across the Home screen and Grammar window:
+ * - Centered compact rounded capsule block with clear side margins (never stretches edge-to-edge).
+ * - Long stepped slider displaying contrasting circular dots for all supported [PRESET_SPEECH_RATES].
+ * - Slim vertical pill thumb with rounded ends and two subtle grip lines (with full >=48dp touch height).
+ * - Single inner speed button capsule at the right with the speedometer icon and live tabular value;
+ *   tapping opens the unified [SpeechSpeedSelectionDialog]. No visible "Sprech-Tempo" label.
+ */
+@Composable
+fun UnifiedSpeechSpeedControl(
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    appLanguage: String = LocalAppLanguage.current,
+    buttonTestTag: String = "speech_speed_capsule_button"
+) {
+    val strings = remember(appLanguage) { AppStrings.get(appLanguage) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragSpeed by remember(speed) {
+        mutableFloatStateOf(speed.coerceIn(MIN_SPEECH_SPEED, MAX_SPEECH_SPEED))
+    }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(speed) {
+        if (!isDragging) {
+            dragSpeed = speed.coerceIn(MIN_SPEECH_SPEED, MAX_SPEECH_SPEED)
+        }
+    }
+
+    val effectiveSpeed = if (isDragging) dragSpeed else speed.coerceIn(MIN_SPEECH_SPEED, MAX_SPEECH_SPEED)
+    val displaySpeed by remember(effectiveSpeed) {
+        derivedStateOf {
+            (round(effectiveSpeed * 20f) / 20f).coerceIn(MIN_SPEECH_SPEED, MAX_SPEECH_SPEED)
+        }
+    }
+    val targetFraction = ((effectiveSpeed - MIN_SPEECH_SPEED) / (MAX_SPEECH_SPEED - MIN_SPEECH_SPEED)).coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = if (isDragging) 0 else 95),
+        label = "unified_speed_fraction"
+    )
+    val visualFraction = if (isDragging) targetFraction else animatedFraction
+    val thumbWidthDp by animateDpAsState(
+        targetValue = if (isDragging) 9.dp else 8.dp,
+        animationSpec = tween(durationMillis = 95),
+        label = "unified_speed_thumb_width"
+    )
+
+    val activeTrackColor = lerp(GeoPrimary, MaterialTheme.colorScheme.surfaceContainerHigh, 0.12f)
+    val thumbFillColor = GeoPrimary
+    val thumbGripColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
+    val inactiveTrackColor = GeoOnSurfaceVariant.copy(alpha = 0.24f)
+    val filledDotColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
+    val unfilledDotColor = GeoOnSurface.copy(alpha = 0.72f)
+    val outerContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val innerButtonColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val buttonInteractionSource = remember { MutableInteractionSource() }
+    val formattedSpeed = formatSpeechSpeed(displaySpeed)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = outerContainerColor,
+            border = BorderStroke(1.dp, GeoBorder),
+            modifier = Modifier
+                .widthIn(max = 312.dp)
+                .fillMaxWidth()
+                .height(50.dp)
+                .semantics { contentDescription = strings.speechSpeedTitle }
+                .testTag("speech_speed_slider_bar")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 12.dp, end = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "${strings.speechSpeedTitle}: $formattedSpeed" }
+                        .testTag("speech_speed_control_slider"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val density = LocalDensity.current
+                    val widthPx = with(density) { maxWidth.toPx() }
+                    val trackPadPx = with(density) { 4.dp.toPx() }
+                    val dotInsetPx = with(density) { 10.dp.toPx() }
+                    val travelWidth = (widthPx - dotInsetPx * 2f).coerceAtLeast(1f)
+
+                    fun mapPointerXToSpeed(pointerX: Float): Float {
+                        val fraction = ((pointerX - dotInsetPx) / travelWidth).coerceIn(0f, 1f)
+                        val raw = MIN_SPEECH_SPEED + fraction * (MAX_SPEECH_SPEED - MIN_SPEECH_SPEED)
+                        return (round(raw * 20f) / 20f).coerceIn(MIN_SPEECH_SPEED, MAX_SPEECH_SPEED)
+                    }
+
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(widthPx) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { startOffset ->
+                                        isDragging = true
+                                        val snapped = mapPointerXToSpeed(startOffset.x)
+                                        dragSpeed = snapped
+                                        onSpeedChange(snapped)
+                                    },
+                                    onHorizontalDrag = { change, _ ->
+                                        change.consume()
+                                        val snapped = mapPointerXToSpeed(change.position.x)
+                                        dragSpeed = snapped
+                                        onSpeedChange(snapped)
+                                    },
+                                    onDragEnd = {
+                                        isDragging = false
+                                        onSpeedChange(dragSpeed)
+                                    },
+                                    onDragCancel = {
+                                        isDragging = false
+                                        onSpeedChange(dragSpeed)
+                                    }
+                                )
+                            }
+                            .pointerInput(widthPx) {
+                                detectTapGestures(
+                                    onTap = { tapOffset ->
+                                        val snapped = mapPointerXToSpeed(tapOffset.x)
+                                        dragSpeed = snapped
+                                        onSpeedChange(snapped)
+                                    }
+                                )
+                            }
+                    ) {
+                        val edgePadPx = trackPadPx
+                        val insetPx = dotInsetPx
+                        val fullTrackWidth = (size.width - edgePadPx * 2f).coerceAtLeast(1f)
+                        val usableWidth = (size.width - insetPx * 2f).coerceAtLeast(1f)
+                        val centerY = size.height / 2f
+                        val trackHeight = 8.dp.toPx()
+                        val trackRadius = trackHeight / 2f
+                        val thumbCenterX = insetPx + usableWidth * visualFraction.coerceIn(0f, 1f)
+
+                        // Unfilled stepped track capsule
+                        drawRoundRect(
+                            color = inactiveTrackColor,
+                            topLeft = Offset(edgePadPx, centerY - trackRadius),
+                            size = Size(fullTrackWidth, trackHeight),
+                            cornerRadius = CornerRadius(trackRadius, trackRadius)
+                        )
+
+                        // Filled track portion up to thumb center
+                        val activeWidth = (thumbCenterX - edgePadPx).coerceAtLeast(0f)
+                        if (activeWidth > 0.5f) {
+                            drawRoundRect(
+                                color = activeTrackColor,
+                                topLeft = Offset(edgePadPx, centerY - trackRadius),
+                                size = Size(activeWidth.coerceAtMost(fullTrackWidth), trackHeight),
+                                cornerRadius = CornerRadius(trackRadius, trackRadius)
+                            )
+                        }
+
+                        // Evenly spaced circular dots for every supported speech-speed preset
+                        val dotRadius = 2.1.dp.toPx()
+                        PRESET_SPEECH_RATES.forEach { preset ->
+                            val stepFraction = ((preset - MIN_SPEECH_SPEED) / (MAX_SPEECH_SPEED - MIN_SPEECH_SPEED))
+                                .coerceIn(0f, 1f)
+                            val dotX = insetPx + usableWidth * stepFraction
+                            val isFilled = dotX <= thumbCenterX
+                            drawCircle(
+                                color = if (isFilled) filledDotColor else unfilledDotColor,
+                                radius = dotRadius,
+                                center = Offset(dotX, centerY)
+                            )
+                        }
+
+                        // Slim vertical rounded pill thumb with two subtle vertical grip lines
+                        val thumbWidthPx = thumbWidthDp.toPx()
+                        val thumbHeightPx = 20.dp.toPx()
+                        val thumbCorner = thumbWidthPx / 2f
+                        val thumbLeft = thumbCenterX - thumbWidthPx / 2f
+                        val thumbTop = centerY - thumbHeightPx / 2f
+
+                        drawRoundRect(
+                            color = thumbFillColor,
+                            topLeft = Offset(thumbLeft, thumbTop),
+                            size = Size(thumbWidthPx, thumbHeightPx),
+                            cornerRadius = CornerRadius(thumbCorner, thumbCorner)
+                        )
+
+                        val gripOffsetX = 1.25.dp.toPx()
+                        val gripHalfHeight = 3.6.dp.toPx()
+                        val gripStrokePx = 0.95.dp.toPx()
+                        drawLine(
+                            color = thumbGripColor,
+                            start = Offset(thumbCenterX - gripOffsetX, centerY - gripHalfHeight),
+                            end = Offset(thumbCenterX - gripOffsetX, centerY + gripHalfHeight),
+                            strokeWidth = gripStrokePx,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = thumbGripColor,
+                            start = Offset(thumbCenterX + gripOffsetX, centerY - gripHalfHeight),
+                            end = Offset(thumbCenterX + gripOffsetX, centerY + gripHalfHeight),
+                            strokeWidth = gripStrokePx,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                // Inner capsule speed button with 48dp accessible hit area & concentric 40dp visual pill
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = "${strings.speechSpeedTitle}: $formattedSpeed" }
+                        .clickable(
+                            interactionSource = buttonInteractionSource,
+                            indication = null,
+                            onClick = { showSpeedDialog = true }
+                        )
+                        .testTag(buttonTestTag)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = innerButtonColor,
+                        border = BorderStroke(1.dp, GeoBorder.copy(alpha = 0.72f)),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .indication(buttonInteractionSource, ripple(bounded = true))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_playback_speed),
+                                contentDescription = null,
+                                tint = GeoPrimary,
+                                modifier = Modifier
+                                    .size(17.dp)
+                                    .testTag("speech_speed_capsule_icon")
+                            )
+                            FixedTabularSpeedText(
+                                speedText = formattedSpeed,
+                                color = GeoPrimary,
+                                maxFontSize = 12.5.sp,
+                                minFontSize = 9.sp,
+                                modifier = Modifier
+                                    .widthIn(min = 40.dp)
+                                    .testTag("speech_speed_capsule_text")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSpeedDialog) {
+        SpeechSpeedSelectionDialog(
+            initialSpeed = displaySpeed,
+            onConfirmSpeed = { newSpeed ->
+                dragSpeed = newSpeed
+                onSpeedChange(newSpeed)
+            },
+            onDismiss = { showSpeedDialog = false },
+            appLanguage = appLanguage
+        )
+    }
+}
+
+/**
  * Backwards compatibility alias for VolumeControlBar.
  */
-@Deprecated("Use SpeechSpeedSliderBar instead", ReplaceWith("SpeechSpeedSliderBar(1.0f, {}, modifier, appLanguage)"))
+@Deprecated("Use UnifiedSpeechSpeedControl instead", ReplaceWith("UnifiedSpeechSpeedControl(1.0f, {}, modifier, appLanguage)"))
 @Composable
 fun VolumeControlBar(
     modifier: Modifier = Modifier,
     appLanguage: String = LocalAppLanguage.current
 ) {
-    SpeechSpeedSliderBar(
+    UnifiedSpeechSpeedControl(
         speed = 1.0f,
         onSpeedChange = {},
         modifier = modifier,

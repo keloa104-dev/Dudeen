@@ -129,11 +129,20 @@ class NotebookBackupManager(
     private val fullSyncMutex = Mutex()
     private val folderMembershipMutex = Mutex()
     private val foldersLock = Any()
+    private val backupIoLock = Any()
     private val cacheEpochLock = Any()
     private val ackLock = Any()
     private val backupMutationVersion = AtomicLong(0L)
+    private val folderConfigEpoch = AtomicLong(0L)
     private val deletedExternalKeysInSession = HashSet<String>()
     private val removedFolderUrisInSession = HashSet<String>()
+
+    sealed interface ExternalPrimaryReadResult {
+        data class Reached(val items: List<WordHistoryEntity>) : ExternalPrimaryReadResult
+        object ReachedNotFound : ExternalPrimaryReadResult
+        object NotConfigured : ExternalPrimaryReadResult
+        data class Unreachable(val reason: String? = null) : ExternalPrimaryReadResult
+    }
 
     private data class CachedParsedExternalFile(
         val lastModified: Long,
@@ -164,6 +173,15 @@ class NotebookBackupManager(
     }
 
     fun getBackupMutationVersion(): Long = backupMutationVersion.get()
+
+    fun getFolderConfigEpoch(): Long = folderConfigEpoch.get()
+
+    fun hasConfiguredPrimaryFolder(): Boolean = hasExternalPrimaryFolder()
+
+    fun getConfiguredPrimaryFolderKey(): String {
+        val extPrimary = readFoldersSnapshot().find { it.isPrimary }
+        return if (extPrimary != null) "external:${extPrimary.uriString}" else "internal"
+    }
 
     fun readFoldersSnapshotPublic(): List<BackupFolder> = readFoldersSnapshot()
 
@@ -248,6 +266,7 @@ class NotebookBackupManager(
     ): List<BackupFolder> = synchronized(foldersLock) {
         val updated = transform(_backupFolders.value)
         saveFoldersToPrefsLocked(updated)
+        folderConfigEpoch.incrementAndGet()
         updated
     }
 
@@ -429,6 +448,7 @@ class NotebookBackupManager(
         clearDeletionPermission()
         clearParsedCacheForFolder(uriString)
         removeCachedEntriesForFolder(uriString)
+        notebookRepository.invalidatePrimaryCachesForFolderChange()
         val updated = mutateFolderMembership { currentList ->
             currentList.map { folder ->
                 folder.copy(isPrimary = (folder.uriString == uriString))
@@ -515,6 +535,7 @@ class NotebookBackupManager(
         }
         if (removedWasPrimary) {
             clearDeletionPermission()
+            notebookRepository.invalidatePrimaryCachesForFolderChange()
         }
         synchronized(cacheEpochLock) {
             removedFolderUrisInSession.add(uriString)
@@ -1585,11 +1606,11 @@ class NotebookBackupManager(
         return success
     }
 
-    fun loadHistoryFromPrimaryIfReachable(
+    fun loadHistoryFromPrimaryStrict(
         notebookId: String,
         knownNotebook: Notebook? = null
-    ): List<WordHistoryEntity>? {
-        val primaryFolder = readFoldersSnapshot().find { it.isPrimary } ?: return null
+    ): ExternalPrimaryReadResult {
+        val primaryFolder = readFoldersSnapshot().find { it.isPrimary } ?: return ExternalPrimaryReadResult.NotConfigured
         if (!isFolderReachable(primaryFolder)) {
             if (primaryFolder.isReachable) {
                 updateFolderStatusesByUri(
@@ -1598,17 +1619,26 @@ class NotebookBackupManager(
                     })
                 )
             }
-            return null
+            return ExternalPrimaryReadResult.Unreachable("Ordner nicht erreichbar")
         }
 
         val nb = knownNotebook?.takeIf { it.id == notebookId }
             ?: notebookRepository.listAllNotebooks().find { it.id == notebookId }
-            ?: return null
+            ?: return ExternalPrimaryReadResult.ReachedNotFound
         val fileName = ExportSharingManager.buildNotebookFileName(nb.name, defaultName = "Notizbuch")
         return try {
-            readNotebookWordsFromFolder(primaryFolder, fileName) ?: run {
-                // Crash-safe fallback if a pre-recovery external Primary file still carries the old name for this ID
-                findNotebookWordsByIdInFolder(primaryFolder, notebookId)
+            val words = readNotebookWordsFromFolder(primaryFolder, fileName)
+                ?: findNotebookWordsByIdInFolder(primaryFolder, notebookId)
+            if (words != null) {
+                updateFolderStatusesByUri(
+                    mapOf(primaryFolder.uriString to { existing ->
+                        if (existing.isReachable && existing.lastErrorMessage == null) existing
+                        else existing.copy(isReachable = true, lastErrorMessage = null)
+                    })
+                )
+                ExternalPrimaryReadResult.Reached(words)
+            } else {
+                ExternalPrimaryReadResult.ReachedNotFound
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed reading external primary ${primaryFolder.displayName}: ${e.message}")
@@ -1618,7 +1648,17 @@ class NotebookBackupManager(
                     existing.copy(isReachable = false, lastErrorMessage = errMsg)
                 })
             )
-            null
+            ExternalPrimaryReadResult.Unreachable(errMsg)
+        }
+    }
+
+    fun loadHistoryFromPrimaryIfReachable(
+        notebookId: String,
+        knownNotebook: Notebook? = null
+    ): List<WordHistoryEntity>? {
+        return when (val result = loadHistoryFromPrimaryStrict(notebookId, knownNotebook)) {
+            is ExternalPrimaryReadResult.Reached -> result.items
+            else -> null
         }
     }
 
@@ -1687,6 +1727,29 @@ class NotebookBackupManager(
      * - Backup storages cumulatively merge without overwriting older preserved entries and without duplicating.
      * - If a backup location is unreachable, it is skipped and marked as unreachable.
      */
+    fun syncEntryAddedAsync(
+        notebookId: String,
+        item: WordHistoryEntity,
+        fullUpdatedItems: List<WordHistoryEntity>? = null,
+        editedTranslationKey: String? = null,
+        includeShieldBackup: Boolean = true
+    ) {
+        scope.launch {
+            if (includeShieldBackup) {
+                try {
+                    notebookRepository.writeCombinedShieldToConfiguredPrimaryOnly()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error syncing shield backup asynchronously", e)
+                }
+            }
+            try {
+                writeAddedEntry(notebookId, item, fullUpdatedItems, editedTranslationKey)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error syncing added entry asynchronously", e)
+            }
+        }
+    }
+
     fun syncEntryAdded(
         notebookId: String,
         item: WordHistoryEntity,
@@ -1701,14 +1764,18 @@ class NotebookBackupManager(
         item: WordHistoryEntity,
         fullUpdatedItems: List<WordHistoryEntity>?,
         editedTranslationKey: String?
-    ) {
+    ) = synchronized(backupIoLock) {
         val folders = readFoldersSnapshot()
         if (folders.isEmpty()) return
 
-        val nb = notebookRepository.listAllNotebooks().find { it.id == notebookId } ?: return
+        val (nb, tombstones) = synchronized(notebookRepository) {
+            val n = notebookRepository.listAllNotebooks().find { it.id == notebookId }
+            val t = if (n != null) notebookRepository.loadDeletionTombstones(notebookId) else emptyMap()
+            n to t
+        }
+        if (nb == null) return
         val fileName = ExportSharingManager.buildNotebookFileName(nb.name, defaultName = "Notizbuch")
         val statusUpdates = LinkedHashMap<String, (BackupFolder) -> BackupFolder>()
-        val tombstones = notebookRepository.loadDeletionTombstones(notebookId)
 
         for (folder in folders) {
             if (folder.isPrimary) continue
@@ -1772,25 +1839,84 @@ class NotebookBackupManager(
      * Deletes a single entry: removed from Primary storage AND from all Backups,
      * recording timestamped pending tombstones for any currently offline folders.
      */
+    fun recordPendingEntryDeleted(
+        notebookId: String,
+        word: String?,
+        type: String?,
+        deletedAt: Long
+    ): Pair<String, String?>? {
+        val folders = readFoldersSnapshot()
+        if (folders.isEmpty()) return null
+        val nb = synchronized(notebookRepository) {
+            notebookRepository.listAllNotebooks().find { it.id == notebookId }
+        } ?: return null
+        val fileName = ExportSharingManager.buildNotebookFileName(nb.name, defaultName = "Notizbuch")
+        val normKey = if (word != null && type != null) notebookRepository.normalizeHistoryKey(word, type) else null
+        if (normKey != null) {
+            for (folder in folders) {
+                if (folder.isPrimary) continue
+                val key = pendingKey(folder, fileName)
+                val action = prefs.getString(key, null)?.let(::JSONObject) ?: JSONObject()
+                val removedAt = action.optJSONObject("removedAt") ?: JSONObject()
+                val prev = removedAt.optLong(normKey, 0L)
+                if (deletedAt > prev) {
+                    removedAt.put(normKey, deletedAt)
+                    action.put("removedAt", removedAt)
+                    check(prefs.edit().putString(key, action.toString()).commit())
+                }
+            }
+        }
+        return fileName to normKey
+    }
+
+    fun syncEntryDeletedAsync(
+        notebookId: String,
+        itemId: Long,
+        word: String? = null,
+        type: String? = null,
+        deletedAt: Long = System.currentTimeMillis(),
+        fullUpdatedItems: List<WordHistoryEntity>? = null,
+        preRecorded: Pair<String, String?>? = null
+    ) {
+        scope.launch {
+            try {
+                syncEntryDeleted(
+                    notebookId = notebookId,
+                    itemId = itemId,
+                    word = word,
+                    type = type,
+                    deletedAt = deletedAt,
+                    fullUpdatedItems = fullUpdatedItems,
+                    skipPendingRecord = preRecorded != null
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Error syncing deleted entry asynchronously", e)
+            }
+        }
+    }
+
     fun syncEntryDeleted(
         notebookId: String,
         itemId: Long,
         word: String? = null,
         type: String? = null,
         deletedAt: Long = System.currentTimeMillis(),
-        fullUpdatedItems: List<WordHistoryEntity>? = null
-    ) {
+        fullUpdatedItems: List<WordHistoryEntity>? = null,
+        skipPendingRecord: Boolean = false
+    ) = synchronized(backupIoLock) {
         val folders = readFoldersSnapshot()
         if (folders.isEmpty()) return
 
-        val nb = notebookRepository.listAllNotebooks().find { it.id == notebookId } ?: return
+        val nb = synchronized(notebookRepository) {
+            notebookRepository.listAllNotebooks().find { it.id == notebookId }
+        } ?: return
         val fileName = ExportSharingManager.buildNotebookFileName(nb.name, defaultName = "Notizbuch")
         val statusUpdates = LinkedHashMap<String, (BackupFolder) -> BackupFolder>()
         val normKey = if (word != null && type != null) notebookRepository.normalizeHistoryKey(word, type) else null
 
         for (folder in folders) {
             if (folder.isPrimary) continue
-            if (normKey != null) {
+            if (!skipPendingRecord && normKey != null) {
                 val key = pendingKey(folder, fileName)
                 val action = prefs.getString(key, null)?.let(::JSONObject) ?: JSONObject()
                 val removedAt = action.optJSONObject("removedAt") ?: JSONObject()
@@ -1819,7 +1945,9 @@ class NotebookBackupManager(
                             it.type.trim().equals(type.trim(), ignoreCase = true) &&
                             it.timestamp <= deletedAt)
                     }
-                    notebookRepository.buildNotebookJsonString(notebookId, existingWords)
+                    synchronized(notebookRepository) {
+                        notebookRepository.buildNotebookJsonString(notebookId, existingWords)
+                    }
                 } else {
                     null
                 }
@@ -1963,22 +2091,25 @@ class NotebookBackupManager(
         // NOTE: ALL BACKUP FOLDERS (isPrimary == false) REMAIN COMPLETELY UNTOUCHED!
     }
 
-    private fun backupSingleNotebookInternal(notebookId: String) = synchronized(notebookRepository) {
+    private fun backupSingleNotebookInternal(notebookId: String) = synchronized(backupIoLock) {
         val folders = readFoldersSnapshot()
         if (folders.isEmpty()) return
 
-        val allNotebooks = notebookRepository.listAllNotebooks()
-        val nb = allNotebooks.find { it.id == notebookId } ?: return
-        val primaryWords = try {
-            notebookRepository.loadNotebookHistory(notebookId)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error loading notebook $notebookId for backup", e)
-            return
+        val snapshot = synchronized(notebookRepository) {
+            val foundNb = notebookRepository.listAllNotebooks().find { it.id == notebookId } ?: return
+            val words = try {
+                notebookRepository.loadNotebookHistory(notebookId)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error loading notebook $notebookId for backup", e)
+                null
+            } ?: return
+            val tombs = notebookRepository.loadDeletionTombstones(notebookId)
+            Triple(foundNb, words, tombs)
         }
+        val (nb, primaryWords, tombstones) = snapshot
 
         val fileName = ExportSharingManager.buildNotebookFileName(nb.name, defaultName = "Notizbuch")
         val statusUpdates = LinkedHashMap<String, (BackupFolder) -> BackupFolder>()
-        val tombstones = notebookRepository.loadDeletionTombstones(notebookId)
 
         for (folder in folders) {
             if (folder.isPrimary) continue
@@ -2005,7 +2136,9 @@ class NotebookBackupManager(
                     ),
                     tombstones
                 )
-                val jsonString = notebookRepository.buildNotebookJsonString(notebookId, wordsForFolder)
+                val jsonString = synchronized(notebookRepository) {
+                    notebookRepository.buildNotebookJsonString(notebookId, wordsForFolder)
+                }
 
                 val success = writeNotebookJsonToFolder(folder, fileName, jsonString)
                 if (success) {
@@ -2034,9 +2167,9 @@ class NotebookBackupManager(
         updateFolderStatusesByUri(statusUpdates)
     }
 
-    private fun backupFolderInternal(folder: BackupFolder) = synchronized(notebookRepository) {
+    private fun backupFolderInternal(folder: BackupFolder) = synchronized(backupIoLock) {
         val currentTarget = readFoldersSnapshot().find { it.uriString == folder.uriString } ?: return
-        val allNotebooks = notebookRepository.listAllNotebooks()
+        val allNotebooks = synchronized(notebookRepository) { notebookRepository.listAllNotebooks() }
 
         try {
             val docDir = getDocumentDir(context, currentTarget.uri)
@@ -2051,34 +2184,38 @@ class NotebookBackupManager(
 
             var writtenCount = 0
             for (nb in allNotebooks) {
-                val tombstones = notebookRepository.loadDeletionTombstones(nb.id)
+                val tombstones = synchronized(notebookRepository) {
+                    notebookRepository.loadDeletionTombstones(nb.id)
+                }
                 val fileName = ExportSharingManager.buildNotebookFileName(nb.name, defaultName = "Notizbuch")
                 val existingInFolder = readNotebookWordsFromFolder(currentTarget, fileName)
                     ?.let { notebookRepository.filterByTombstones(it, tombstones) }
-                val localPrimaryWords = notebookRepository.filterByTombstones(
-                    notebookRepository.loadNotebookHistoryLocalOnly(nb.id),
-                    tombstones
-                )
-                val mergedWords = if (currentTarget.isPrimary) {
-                    val merged = existingInFolder ?: localPrimaryWords
-                    if (merged != localPrimaryWords) {
-                        notebookRepository.saveNotebookHistoryLocalOnly(nb.id, merged)
-                    }
-                    notebookRepository.syncInternalBackupCumulatively(nb.id, merged, preferIncomingOnEqualTimestamp = true)
-                    merged
-                } else {
-                    val currentPrimaryWords = notebookRepository.loadNotebookHistory(nb.id)
-                    notebookRepository.filterByTombstones(
-                        notebookRepository.mergeItemsCumulatively(
-                            existingItems = existingInFolder.orEmpty(),
-                            incomingItems = currentPrimaryWords,
-                            preferIncomingOnEqualTimestamp = true
-                        ),
+                val (mergedWords, jsonString) = synchronized(notebookRepository) {
+                    val localPrimaryWords = notebookRepository.filterByTombstones(
+                        notebookRepository.loadNotebookHistoryLocalOnly(nb.id),
                         tombstones
                     )
+                    val merged = if (currentTarget.isPrimary) {
+                        val resolved = existingInFolder ?: localPrimaryWords
+                        if (resolved != localPrimaryWords) {
+                            notebookRepository.saveNotebookHistoryLocalOnly(nb.id, resolved)
+                        }
+                        notebookRepository.syncInternalBackupCumulatively(nb.id, resolved, preferIncomingOnEqualTimestamp = true)
+                        resolved
+                    } else {
+                        val currentPrimaryWords = notebookRepository.loadNotebookHistory(nb.id)
+                        notebookRepository.filterByTombstones(
+                            notebookRepository.mergeItemsCumulatively(
+                                existingItems = existingInFolder.orEmpty(),
+                                incomingItems = currentPrimaryWords,
+                                preferIncomingOnEqualTimestamp = true
+                            ),
+                            tombstones
+                        )
+                    }
+                    merged to notebookRepository.buildNotebookJsonString(nb.id, merged)
                 }
 
-                val jsonString = notebookRepository.buildNotebookJsonString(nb.id, mergedWords)
                 val success = writeNotebookJsonToFolder(currentTarget, fileName, jsonString)
                 if (success) writtenCount++
             }
@@ -2395,16 +2532,17 @@ class NotebookBackupManager(
      * - Writes ONE copy in the configured Primary folder and ONE copy in each added external Backup folder.
      * - Never creates per-notebook JSON files, never creates a separate Shield directory, and never deletes existing backups.
      */
-    private fun backupAllNotebooksInternal(replay: Boolean = false): BackupResult = synchronized(notebookRepository) {
-        val combinedJson = notebookRepository.buildCombinedShieldBackupJsonString()
-            ?: return BackupResult(
-                totalWritten = 0,
-                successfulFolders = 0,
-                totalFolders = 0,
-                primarySucceeded = false,
-                hasSavedNotebooks = false,
-                failedDestinationLabels = emptyList()
-            )
+    private fun backupAllNotebooksInternal(replay: Boolean = false): BackupResult = synchronized(backupIoLock) {
+        val combinedJson = synchronized(notebookRepository) {
+            notebookRepository.buildCombinedShieldBackupJsonString()
+        } ?: return BackupResult(
+            totalWritten = 0,
+            successfulFolders = 0,
+            totalFolders = 0,
+            primarySucceeded = false,
+            hasSavedNotebooks = false,
+            failedDestinationLabels = emptyList()
+        )
 
         val folders = readFoldersSnapshot()
         val nonPrimaryFolders = folders.filter { !it.isPrimary }
@@ -2681,10 +2819,12 @@ class NotebookBackupManager(
                         var folderSyncedItems = 0
                         var folderError: String? = null
 
-                        synchronized(notebookRepository) {
+                        synchronized(backupIoLock) {
                             for (state in notebookStates) {
                                 val nb = state.notebook
-                                val tombstones = notebookRepository.loadDeletionTombstones(nb.id)
+                                val tombstones = synchronized(notebookRepository) {
+                                    notebookRepository.loadDeletionTombstones(nb.id)
+                                }
                                 val fileName = ExportSharingManager.buildNotebookFileName(nb.name, defaultName = "Notizbuch")
                                 val wordsForFolder = if (folder.isPrimary) {
                                     applyPendingBackup(folder, fileName)
@@ -2705,7 +2845,9 @@ class NotebookBackupManager(
                                     )
                                 }
 
-                                val jsonString = notebookRepository.buildNotebookJsonString(nb.id, wordsForFolder)
+                                val jsonString = synchronized(notebookRepository) {
+                                    notebookRepository.buildNotebookJsonString(nb.id, wordsForFolder)
+                                }
                                 val wrote = writeNotebookJsonToFolder(folder, fileName, jsonString)
                                 val verified = if (wrote) {
                                     runCatching {
@@ -3532,7 +3674,7 @@ class NotebookBackupManager(
             val folder = _backupFolders.value.find { it.uriString == folderUri }
                 ?: BackupFolder(uriString = folderUri, displayName = entry.sourceLabel)
             try {
-                synchronized(notebookRepository) {
+                synchronized(backupIoLock) {
                     applyPendingBackup(folder, entry.fileName)
                     val doc = notebookDocument(folder, entry.fileName, false) ?: return@synchronized null
                     context.contentResolver.openInputStream(doc.uri)?.bufferedReader()?.use { it.readText() }

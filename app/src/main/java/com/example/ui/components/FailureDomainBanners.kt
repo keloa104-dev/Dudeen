@@ -212,11 +212,7 @@ fun GenerationErrorBanner(
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.retryActionLabel,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            DialogSingleLineButtonText(text = strings.retryActionLabel)
                         }
                     }
                     if (needsSettingsAction) {
@@ -229,11 +225,7 @@ fun GenerationErrorBanner(
                                 .defaultMinSize(minHeight = 40.dp)
                                 .testTag("generation_settings_button")
                         ) {
-                            Text(
-                                text = strings.settingsButtonLabel,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            DialogSingleLineButtonText(text = strings.settingsButtonLabel)
                         }
                     }
                 }
@@ -300,9 +292,8 @@ fun GenerationErrorBanner(
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
+                            DialogSingleLineButtonText(
                                 text = strings.copyDiagnosticsLabel,
-                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
                             )
                         }

@@ -8,9 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
 
 @Composable
@@ -27,6 +25,6 @@ internal fun EntryAction(label: String, tag: String, onClick: () -> Unit) {
         shape = ControlMetrics.shape, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
-        AutoSizingText(label, maxFontSize = 12.sp, minFontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        DialogSingleLineButtonText(text = label)
     }
 }

@@ -731,100 +731,28 @@ fun PrintExportDialog(
 
                             HorizontalDivider(color = dividerColor, thickness = 1.dp)
 
-                            // 7. Uniform Bottom Action Buttons (Consistent equal width, height, corner shape, and layout inside scroll flow)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Cancel button
-                                OutlinedButton(
-                                    onClick = onDismiss,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(ControlMetrics.primary)
-                                        .testTag("export_cancel_button"),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    colors = ButtonDefaults.outlinedButtonColors(
+                            // 7. Uniform Bottom Action Buttons (Consistent single-line typography and adaptive layout)
+                            val outlineColor = MaterialTheme.colorScheme.outlineVariant
+                            val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+                            AdaptiveDialogActionBar(
+                                modifier = Modifier.padding(top = 2.dp),
+                                actions = listOf(
+                                    DialogActionItem(
+                                        label = strings.cancel,
+                                        onClick = onDismiss,
+                                        style = DialogActionStyle.OUTLINED,
+                                        icon = Icons.Default.Close,
+                                        testTag = "export_cancel_button",
                                         containerColor = controlSurface,
-                                        contentColor = primaryText
+                                        contentColor = primaryText,
+                                        borderColor = outlineColor,
+                                        iconTint = mutedText
                                     ),
-                                    shape = ControlMetrics.shape,
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = null,
-                                        tint = mutedText,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    AutoSizingText(
-                                        text = strings.cancel,
-                                        maxFontSize = 12.sp,
-                                        minFontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = primaryText
-                                    )
-                                }
-
-                                // Share button
-                                OutlinedButton(
-                                    onClick = {
-                                        val sanitizedBase = ExportSharingManager.sanitizeFileName(fileNameInput)
-                                        ExportSharingManager.shareUnifiedSearchHistory(
-                                            context = context,
-                                            nouns = effectiveNouns,
-                                            verbs = effectiveVerbs,
-                                            adjectives = effectiveAdjektive,
-                                            scope = selectedScope,
-                                            format = selectedFormat,
-                                            customBaseName = sanitizedBase,
-                                            paperSize = selectedPaperSize,
-                                            typography = currentTypography,
-                                            notebookName = effectiveNotebookName
-                                        )
-                                        onDismiss()
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(ControlMetrics.primary)
-                                        .testTag("export_share_button"),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = controlSurface,
-                                        contentColor = primaryText
-                                    ),
-                                    shape = ControlMetrics.shape,
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Share,
-                                        contentDescription = null,
-                                        tint = primaryText,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    AutoSizingText(
-                                        text = strings.share,
-                                        maxFontSize = 12.sp,
-                                        minFontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = primaryText
-                                    )
-                                }
-
-                                // Confirm button
-                                Button(
-                                    onClick = {
-                                        val sanitizedBase = ExportSharingManager.sanitizeFileName(fileNameInput)
-                                        val targetFileName = ExportSharingManager.buildFileName(sanitizedBase, selectedFormat, effectiveNotebookName)
-                                        try {
-                                            saveFileLauncher.launch(targetFileName)
-                                        } catch (e: Exception) {
-                                            ExportSharingManager.saveUnifiedToDownloads(
+                                    DialogActionItem(
+                                        label = strings.share,
+                                        onClick = {
+                                            val sanitizedBase = ExportSharingManager.sanitizeFileName(fileNameInput)
+                                            ExportSharingManager.shareUnifiedSearchHistory(
                                                 context = context,
                                                 nouns = effectiveNouns,
                                                 verbs = effectiveVerbs,
@@ -837,35 +765,47 @@ fun PrintExportDialog(
                                                 notebookName = effectiveNotebookName
                                             )
                                             onDismiss()
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(ControlMetrics.primary)
-                                        .testTag("export_save_button"),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = accentColor,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                        },
+                                        style = DialogActionStyle.OUTLINED,
+                                        icon = Icons.Default.Share,
+                                        testTag = "export_share_button",
+                                        containerColor = controlSurface,
+                                        contentColor = primaryText,
+                                        borderColor = outlineColor,
+                                        iconTint = primaryText
                                     ),
-                                    shape = ControlMetrics.shape,
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Save,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(15.dp)
+                                    DialogActionItem(
+                                        label = strings.confirm,
+                                        onClick = {
+                                            val sanitizedBase = ExportSharingManager.sanitizeFileName(fileNameInput)
+                                            val targetFileName = ExportSharingManager.buildFileName(sanitizedBase, selectedFormat, effectiveNotebookName)
+                                            try {
+                                                saveFileLauncher.launch(targetFileName)
+                                            } catch (e: Exception) {
+                                                ExportSharingManager.saveUnifiedToDownloads(
+                                                    context = context,
+                                                    nouns = effectiveNouns,
+                                                    verbs = effectiveVerbs,
+                                                    adjectives = effectiveAdjektive,
+                                                    scope = selectedScope,
+                                                    format = selectedFormat,
+                                                    customBaseName = sanitizedBase,
+                                                    paperSize = selectedPaperSize,
+                                                    typography = currentTypography,
+                                                    notebookName = effectiveNotebookName
+                                                )
+                                                onDismiss()
+                                            }
+                                        },
+                                        style = DialogActionStyle.PRIMARY,
+                                        icon = Icons.Default.Save,
+                                        testTag = "export_save_button",
+                                        containerColor = accentColor,
+                                        contentColor = onPrimaryColor,
+                                        iconTint = onPrimaryColor
                                     )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    AutoSizingText(
-                                        text = strings.confirm,
-                                        maxFontSize = 12.sp,
-                                        minFontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                }
-                            }
+                                )
+                            )
                         }
                     }
                 }
@@ -1262,31 +1202,32 @@ private fun UnifiedExportColorRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 42.dp)
+            .defaultMinSize(minHeight = 40.dp)
             .clip(ControlMetrics.shape)
             .background(controlSurface)
             .clickable { onOpenColorWheel() }
-            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+            .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
             .testTag(selectorTestTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         leadingSwatch()
 
         Text(
             text = colorName,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
             color = primaryText,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Visible,
             modifier = Modifier.weight(1f)
         )
 
         Text(
             text = hexText,
             style = TextStyle(
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 color = mutedText,
                 fontFeatureSettings = "tnum"
@@ -1297,7 +1238,7 @@ private fun UnifiedExportColorRow(
 
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(28.dp)
                 .clip(ControlMetrics.shape)
                 .background(accentColor.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
@@ -1306,7 +1247,7 @@ private fun UnifiedExportColorRow(
                 imageVector = Icons.Default.Palette,
                 contentDescription = colorName,
                 tint = accentColor,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -1414,18 +1355,15 @@ private fun ExportTableColorConfigCard(
                             shape = ControlMetrics.shape
                         )
                         .clickable { onModeChanged(vividOption) }
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = 6.dp)
                         .testTag(tag),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Text(
+                    DialogSingleLineButtonText(
                         text = label,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) accentColor else mutedText,
-                        maxLines = 1,
-                        softWrap = false
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) accentColor else mutedText
                     )
                 }
             }
@@ -1459,8 +1397,8 @@ private fun ExportTableColorConfigCard(
             leadingSwatch = {
                 Row(
                     modifier = Modifier
-                        .width(64.dp)
-                        .height(22.dp)
+                        .width(46.dp)
+                        .height(20.dp)
                         .clip(ControlMetrics.smallShape)
                         .border(
                             width = 0.75.dp,
@@ -1473,7 +1411,7 @@ private fun ExportTableColorConfigCard(
                     // First segment: Tier 1 Header, subtly ringed with accentColor
                     Box(
                         modifier = Modifier
-                            .width(22.dp)
+                            .width(16.dp)
                             .fillMaxHeight()
                             .background(Color(palette.tier1HeaderFillColorInt))
                             .border(
@@ -1733,8 +1671,8 @@ private fun FontSizePickerDialog(
         ) {
             Surface(
                 modifier = Modifier
-                    .widthIn(min = 280.dp, max = 340.dp)
-                    .fillMaxWidth(0.9f)
+                    .widthIn(min = 280.dp, max = 360.dp)
+                    .fillMaxWidth(0.92f)
                     .wrapContentHeight()
                     .graphicsLayer {
                         // Read insets inside graphicsLayer scope to execute on RenderNode GPU pass without recomposition
@@ -1994,61 +1932,36 @@ private fun FontSizePickerDialog(
                     )
 
                     // Bottom Action Buttons: [ Cancel / Abbrechen ] [ Confirm / Bestätigen ]
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(ControlMetrics.standard)
-                                .testTag("font_size_cancel_button"),
-                            shape = ControlMetrics.shape,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
-                        ) {
-                            AutoSizingText(
-                                text = strings.cancel,
-                                maxFontSize = 12.sp,
-                                minFontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                val parsed = customInputText.replace(',', '.').toFloatOrNull()
-                                val finalSz = if (parsed != null && parsed >= 1f && parsed <= 1638f) {
-                                    (Math.round(parsed * 2.0) / 2.0).toFloat()
-                                } else {
-                                    selectedSize
-                                }
-                                onSizeSelected(finalSz)
-                                onDismiss()
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(ControlMetrics.standard)
-                                .testTag("font_size_confirm_button"),
-                            shape = ControlMetrics.shape,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            colors = ButtonDefaults.buttonColors(
+                    AdaptiveDialogActionBar(
+                        actions = listOf(
+                            DialogActionItem(
+                                label = strings.cancel,
+                                onClick = onDismiss,
+                                style = DialogActionStyle.OUTLINED,
+                                testTag = "font_size_cancel_button",
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                borderColor = MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            DialogActionItem(
+                                label = strings.confirm,
+                                onClick = {
+                                    val parsed = customInputText.replace(',', '.').toFloatOrNull()
+                                    val finalSz = if (parsed != null && parsed >= 1f && parsed <= 1638f) {
+                                        (Math.round(parsed * 2.0) / 2.0).toFloat()
+                                    } else {
+                                        selectedSize
+                                    }
+                                    onSizeSelected(finalSz)
+                                    onDismiss()
+                                },
+                                style = DialogActionStyle.PRIMARY,
+                                testTag = "font_size_confirm_button",
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             )
-                        ) {
-                            AutoSizingText(
-                                text = strings.confirm,
-                                maxFontSize = 12.sp,
-                                minFontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-                    }
+                        ),
+                        horizontalSpacing = 10.dp
+                    )
                 }
             }
         }

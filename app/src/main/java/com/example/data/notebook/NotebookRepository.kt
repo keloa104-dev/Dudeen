@@ -60,6 +60,7 @@ class NotebookRepository(private val context: Context) {
         private const val PREF_SHIELD_PUBLIC_MIGRATED_V3 = "shield_public_migrated_v3"
         private const val PREF_VERIFIED_PRIMARY_SNAPSHOT_JSON = "verified_primary_snapshot_v1"
         private const val PREF_PENDING_NOTEBOOK_RENAMES_V1 = "pending_notebook_renames_v1"
+        private const val PREF_LOCAL_MIRROR_ROOT_KEY_PREFIX = "local_mirror_primary_root_"
 
         private val INTERNAL_UUID_ID_REGEX = Regex("""^nb_[0-9a-f]{8,}$""", RegexOption.IGNORE_CASE)
 
@@ -163,6 +164,7 @@ class NotebookRepository(private val context: Context) {
     private var isInitialized: Boolean = false
 
     private val primaryMutationVersion = AtomicLong(0L)
+    private val shieldLock = Any()
     private val wordCountCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Int>>()
     private val fileNameSanitizeRegex = Regex("[\\\\/:*?\"<>|]")
 
@@ -280,6 +282,69 @@ class NotebookRepository(private val context: Context) {
         return c1 == c2
     }
 
+    fun getCurrentPrimaryRootKey(): String {
+        val bm = backupManager
+        val externalUri = if (bm != null) {
+            bm.readFoldersSnapshotPublic().find { it.isPrimary }?.uriString
+        } else {
+            runCatching {
+                val backupPrefs = context.getSharedPreferences("notebook_backup_folders_prefs", Context.MODE_PRIVATE)
+                val raw = backupPrefs.getString("registered_backup_folders_json", null)
+                if (raw.isNullOrBlank()) null
+                else {
+                    val arr = JSONArray(raw)
+                    var found: String? = null
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        if (o.optBoolean("isPrimary", false)) {
+                            found = o.optString("uriString", "").trim().takeIf { it.isNotBlank() }
+                            if (found != null) break
+                        }
+                    }
+                    found
+                }
+            }.getOrNull()
+        }
+        return if (!externalUri.isNullOrBlank()) {
+            "external:$externalUri"
+        } else {
+            val base = cachedBaseDir?.absolutePath
+                ?: prefs.getString("notebook_base_directory", null).orEmpty()
+            "internal:$base"
+        }
+    }
+
+    private fun tagLocalMirrorForPrimaryRoot(notebookId: String, primaryRootKey: String) {
+        if (notebookId.isBlank() || primaryRootKey.isBlank()) return
+        val key = "$PREF_LOCAL_MIRROR_ROOT_KEY_PREFIX$notebookId"
+        if (prefs.getString(key, null) != primaryRootKey) {
+            prefs.edit().putString(key, primaryRootKey).commit()
+        }
+    }
+
+    private fun clearAllLocalMirrorRootTags() {
+        val editor = prefs.edit()
+        var any = false
+        for (k in prefs.all.keys) {
+            if (k.startsWith(PREF_LOCAL_MIRROR_ROOT_KEY_PREFIX)) {
+                editor.remove(k)
+                any = true
+            }
+        }
+        if (any) editor.commit()
+    }
+
+    fun invalidatePrimaryCachesForFolderChange() {
+        clearAllLocalMirrorRootTags()
+        prefs.edit().remove(PREF_VERIFIED_PRIMARY_SNAPSHOT_JSON).commit()
+        synchronized(this) {
+            primaryDirMetaCache.clear()
+            verifiedPrimaryCache = null
+            verifiedPrimaryCacheVersion = -1L
+            primaryMutationVersion.incrementAndGet()
+        }
+    }
+
     private fun invalidatePrimaryCaches(notebookId: String? = null, clearShield: Boolean = false) {
         if (notebookId.isNullOrBlank()) {
             primaryDirMetaCache.clear()
@@ -296,6 +361,7 @@ class NotebookRepository(private val context: Context) {
 
     private fun saveVerifiedPrimarySnapshotJson(notebooks: List<Notebook>, commitSync: Boolean = false) {
         try {
+            val rootKey = getCurrentPrimaryRootKey()
             val arr = JSONArray()
             for (nb in notebooks) {
                 val safeSettingsJson = runCatching {
@@ -321,7 +387,8 @@ class NotebookRepository(private val context: Context) {
                 )
             }
             val root = JSONObject().apply {
-                put("version", 1)
+                put("version", 2)
+                put("primaryRootKey", rootKey)
                 put("notebooks", arr)
             }
             val encoded = root.toString()
@@ -1432,10 +1499,15 @@ class NotebookRepository(private val context: Context) {
             )
         }
 
+        val expectedRootKey = getCurrentPrimaryRootKey()
         val rootReadable = checkRoot != null && checkRoot.exists() && checkRoot.isDirectory && checkRoot.canRead()
         val deletedIds = loadDeletedPrimaryIds()
         val parsedList = runCatching {
             val rootObj = JSONObject(rawSnapshot)
+            val snapshotRootKey = rootObj.optString("primaryRootKey", "")
+            if (snapshotRootKey != expectedRootKey) {
+                return@runCatching emptyList<Notebook>()
+            }
             val arr = rootObj.optJSONArray("notebooks") ?: return@runCatching emptyList<Notebook>()
             val out = mutableListOf<Notebook>()
             for (i in 0 until arr.length()) {
@@ -1888,13 +1960,17 @@ class NotebookRepository(private val context: Context) {
 
             writeAtomic(File(folder, SETTINGS_FILE_NAME), settings.toJson())
             writeAtomic(File(folder, HISTORY_FILE_NAME), "[]")
+            val bm = backupManager
+            if (bm != null && bm.hasExternalPrimaryFolder()) {
+                val committedExt = bm.commitPrimary(notebookId, emptyList())
+                if (!committedExt) {
+                    throw java.io.IOException("Primärordner ist nicht erreichbar")
+                }
+            }
+            tagLocalMirrorForPrimaryRoot(notebookId, getCurrentPrimaryRootKey())
             clearDeletedPrimaryTombstone(notebookId)
             setActiveNotebookId(notebookId)
             syncNotebookFileToNotebooksSubfolder(notebookId)
-            backupManager?.commitPrimary(notebookId, emptyList())
-            if (writeInitialBackup) {
-                saveSystemBackupHistory(notebookId, emptyList())
-            }
 
             val notebook = Notebook(
                 id = notebookId,
@@ -1904,12 +1980,22 @@ class NotebookRepository(private val context: Context) {
                 settings = settings
             )
 
-            if (writeInitialBackup) {
-                backupManager?.backupSingleNotebookNow(notebookId)
-            }
             invalidatePrimaryCaches(notebookId)
             val refreshedAll = readAllPrimaryNotebooksOrNull() ?: listOf(notebook)
             saveVerifiedPrimarySnapshotJson(refreshedAll, commitSync = true)
+
+            if (writeInitialBackup) {
+                if (bm != null) {
+                    bm.syncEntryAddedAsync(
+                        notebookId = notebookId,
+                        item = WordHistoryEntity(word = "", type = "", data = "", timestamp = 0L),
+                        fullUpdatedItems = emptyList(),
+                        includeShieldBackup = true
+                    )
+                } else {
+                    saveSystemBackupHistory(notebookId, emptyList())
+                }
+            }
             return refreshedAll.find { it.id == notebookId } ?: notebook
         } catch (e: Exception) {
             runCatching { folder.deleteRecursively() }
@@ -2310,8 +2396,11 @@ class NotebookRepository(private val context: Context) {
         // Record primary deletion tombstone so read-only Sync does not silently revive it
         markPrimaryNotebookDeleted(effectiveId)
 
-        // Clear deletion tombstones & any pending rename intent for this deleted notebook ID
-        prefs.edit().remove("$PREF_TOMBSTONES_PREFIX$effectiveId").apply()
+        // Clear deletion tombstones, local mirror tag & any pending rename intent for this deleted notebook ID
+        prefs.edit()
+            .remove("$PREF_TOMBSTONES_PREFIX$effectiveId")
+            .remove("$PREF_LOCAL_MIRROR_ROOT_KEY_PREFIX$effectiveId")
+            .apply()
         val intents = loadPendingRenameIntents()
         if (intents.remove(effectiveId) != null) {
             savePendingRenameIntentsCommit(intents)
@@ -2877,17 +2966,18 @@ class NotebookRepository(private val context: Context) {
         }
     }
 
-    @Synchronized
     fun writeCombinedShieldToConfiguredPrimaryOnly(
         activeLiveRoomItems: List<WordHistoryEntity>? = null
     ): Boolean {
         val jsonContent = buildCombinedShieldBackupJsonString(activeLiveRoomItems) ?: return false
         val bm = backupManager
-        val ok = if (bm != null && bm.hasExternalPrimaryFolder()) {
-            bm.writeCombinedShieldToExternalPrimaryOnly(jsonContent)
-        } else {
-            val targetFile = File(getNotebooksDirectory(), COMBINED_SHIELD_FILE_NAME)
-            writeCombinedShieldJsonSafelyToLocalFile(targetFile, jsonContent)
+        val ok = synchronized(shieldLock) {
+            if (bm != null && bm.hasExternalPrimaryFolder()) {
+                bm.writeCombinedShieldToExternalPrimaryOnly(jsonContent)
+            } else {
+                val targetFile = File(getNotebooksDirectory(), COMBINED_SHIELD_FILE_NAME)
+                writeCombinedShieldJsonSafelyToLocalFile(targetFile, jsonContent)
+            }
         }
         if (ok) {
             shieldParsedCache.clear()
@@ -3016,7 +3106,7 @@ class NotebookRepository(private val context: Context) {
 
     private fun renameNotebookMetadataInShieldMapInPlaceInternal(
         targetNamesById: Map<String, String>
-    ): Pair<Boolean, Boolean> {
+    ): Pair<Boolean, Boolean> = synchronized(shieldLock) {
         if (targetNamesById.isEmpty()) return true to false
         var allSucceeded = true
         var anyModified = false
@@ -3311,7 +3401,7 @@ class NotebookRepository(private val context: Context) {
         if (anyModified) {
             shieldParsedCache.clear()
         }
-        return allSucceeded to anyModified
+        allSucceeded to anyModified
     }
 
     fun renameNotebookMetadataInShieldInPlace(notebookId: String, newName: String): Boolean {
@@ -3577,22 +3667,159 @@ class NotebookRepository(private val context: Context) {
 
     private fun commitHistory(notebookId: String, items: List<WordHistoryEntity>): Boolean {
         if (notebookId.isBlank()) return false
-        backupManager?.commitPrimary(notebookId, items)
-        return saveNotebookHistoryLocalOnly(notebookId, items)
+        val bm = backupManager
+        val currentRootKey = getCurrentPrimaryRootKey()
+        if (bm != null && bm.hasExternalPrimaryFolder()) {
+            if (!bm.commitPrimary(notebookId, items)) {
+                return false
+            }
+            val savedLocal = saveNotebookHistoryLocalOnly(notebookId, items)
+            if (savedLocal) {
+                tagLocalMirrorForPrimaryRoot(notebookId, currentRootKey)
+            }
+            return savedLocal
+        }
+        val savedLocal = saveNotebookHistoryLocalOnly(notebookId, items)
+        if (savedLocal) {
+            tagLocalMirrorForPrimaryRoot(notebookId, currentRootKey)
+        }
+        return savedLocal
     }
 
     @Synchronized
     fun loadNotebookHistory(notebookId: String, knownNotebook: Notebook? = null): List<WordHistoryEntity> {
         if (notebookId.isBlank()) return emptyList()
         val tombstones = loadDeletionTombstones(notebookId)
-        val external = backupManager?.loadHistoryFromPrimary(notebookId, knownNotebook)
-            ?: return filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), tombstones)
-        val filteredExternal = filterByTombstones(external, tombstones)
-        val localItems = loadNotebookHistoryLocalOnly(notebookId)
-        if (!areHistoriesIdentical(localItems, filteredExternal)) {
-            saveNotebookHistoryLocalOnly(notebookId, filteredExternal)
+        val bm = backupManager
+        if (bm == null || !bm.hasExternalPrimaryFolder()) {
+            return filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), tombstones)
         }
-        return filteredExternal
+        return when (val extResult = bm.loadHistoryFromPrimaryStrict(notebookId, knownNotebook)) {
+            is NotebookBackupManager.ExternalPrimaryReadResult.Reached -> {
+                val filteredExternal = filterByTombstones(extResult.items, tombstones)
+                val localItems = loadNotebookHistoryLocalOnly(notebookId)
+                if (!areHistoriesIdentical(localItems, filteredExternal)) {
+                    saveNotebookHistoryLocalOnly(notebookId, filteredExternal)
+                }
+                tagLocalMirrorForPrimaryRoot(notebookId, getCurrentPrimaryRootKey())
+                filteredExternal
+            }
+            is NotebookBackupManager.ExternalPrimaryReadResult.ReachedNotFound -> emptyList()
+            is NotebookBackupManager.ExternalPrimaryReadResult.Unreachable -> emptyList()
+            is NotebookBackupManager.ExternalPrimaryReadResult.NotConfigured ->
+                filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), tombstones)
+        }
+    }
+
+    /**
+     * Loads a notebook's history promptly for display:
+     * - For internal Primary storage, reads local Primary storage without scanning backups or Shield.
+     * - For an external Primary folder, immediately serves the local display cache ONLY if it is
+     *   verified for the exact configured Primary folder (`PREF_LOCAL_MIRROR_ROOT_KEY_PREFIX`),
+     *   flagging [PrimaryHistoryDisplayResult.usedDisplayCache] so a background reconcile verifies it.
+     *   Otherwise reads the configured external Primary folder directly without falling back to Shield/Backups.
+     */
+    @Synchronized
+    fun loadNotebookHistoryFastForDisplay(
+        notebookId: String,
+        knownNotebook: Notebook? = null
+    ): PrimaryHistoryDisplayResult {
+        if (notebookId.isBlank()) return PrimaryHistoryDisplayResult(emptyList())
+        val tombstones = loadDeletionTombstones(notebookId)
+        val bm = backupManager
+        if (bm == null || !bm.hasExternalPrimaryFolder()) {
+            return PrimaryHistoryDisplayResult(
+                items = filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), tombstones),
+                usedDisplayCache = false,
+                externalPrimaryUnreachable = false
+            )
+        }
+
+        val expectedKey = getCurrentPrimaryRootKey()
+        val taggedKey = prefs.getString("$PREF_LOCAL_MIRROR_ROOT_KEY_PREFIX$notebookId", null)
+        val localFile = File(getRootDirectory(), "$notebookId/$HISTORY_FILE_NAME")
+        if (taggedKey == expectedKey && (localFile.exists() || File(localFile.path + ".bak").exists())) {
+            val cachedItems = filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), tombstones)
+            return PrimaryHistoryDisplayResult(
+                items = cachedItems,
+                usedDisplayCache = true,
+                externalPrimaryUnreachable = false
+            )
+        }
+
+        return when (val extResult = bm.loadHistoryFromPrimaryStrict(notebookId, knownNotebook)) {
+            is NotebookBackupManager.ExternalPrimaryReadResult.Reached -> {
+                val filteredExternal = filterByTombstones(extResult.items, tombstones)
+                val localItems = loadNotebookHistoryLocalOnly(notebookId)
+                if (!areHistoriesIdentical(localItems, filteredExternal)) {
+                    saveNotebookHistoryLocalOnly(notebookId, filteredExternal)
+                }
+                tagLocalMirrorForPrimaryRoot(notebookId, expectedKey)
+                PrimaryHistoryDisplayResult(
+                    items = filteredExternal,
+                    usedDisplayCache = false,
+                    externalPrimaryUnreachable = false
+                )
+            }
+            is NotebookBackupManager.ExternalPrimaryReadResult.ReachedNotFound ->
+                PrimaryHistoryDisplayResult(
+                    items = emptyList(),
+                    usedDisplayCache = false,
+                    externalPrimaryUnreachable = false
+                )
+            is NotebookBackupManager.ExternalPrimaryReadResult.Unreachable ->
+                PrimaryHistoryDisplayResult(
+                    items = emptyList(),
+                    usedDisplayCache = false,
+                    externalPrimaryUnreachable = true
+                )
+            is NotebookBackupManager.ExternalPrimaryReadResult.NotConfigured ->
+                PrimaryHistoryDisplayResult(
+                    items = filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), tombstones),
+                    usedDisplayCache = false,
+                    externalPrimaryUnreachable = false
+                )
+        }
+    }
+
+    /**
+     * Refreshes an already-cached notebook from its exact configured external Primary folder in the background.
+     * Returns `null` if the configured folder changed or no update applies.
+     */
+    @Synchronized
+    fun reconcileExternalPrimaryHistory(
+        notebookId: String,
+        expectedPrimaryRootKey: String,
+        knownNotebook: Notebook? = null
+    ): PrimaryHistoryDisplayResult? {
+        if (notebookId.isBlank()) return null
+        if (getCurrentPrimaryRootKey() != expectedPrimaryRootKey) return null
+        val bm = backupManager ?: return null
+        if (!bm.hasExternalPrimaryFolder()) return null
+        val tombstones = loadDeletionTombstones(notebookId)
+        return when (val extResult = bm.loadHistoryFromPrimaryStrict(notebookId, knownNotebook)) {
+            is NotebookBackupManager.ExternalPrimaryReadResult.Reached -> {
+                if (getCurrentPrimaryRootKey() != expectedPrimaryRootKey) return null
+                val filteredExternal = filterByTombstones(extResult.items, tombstones)
+                val localItems = loadNotebookHistoryLocalOnly(notebookId)
+                if (!areHistoriesIdentical(localItems, filteredExternal)) {
+                    saveNotebookHistoryLocalOnly(notebookId, filteredExternal)
+                }
+                tagLocalMirrorForPrimaryRoot(notebookId, expectedPrimaryRootKey)
+                PrimaryHistoryDisplayResult(
+                    items = filteredExternal,
+                    usedDisplayCache = false,
+                    externalPrimaryUnreachable = false
+                )
+            }
+            is NotebookBackupManager.ExternalPrimaryReadResult.Unreachable ->
+                PrimaryHistoryDisplayResult(
+                    items = emptyList(),
+                    usedDisplayCache = false,
+                    externalPrimaryUnreachable = true
+                )
+            else -> null
+        }
     }
 
     /**
@@ -3625,130 +3852,214 @@ class NotebookRepository(private val context: Context) {
         return appendOrUpdateItemInNotebook(activeId, item, translationEdited)
     }
 
-    @Synchronized
-    fun appendOrUpdateItemInNotebook(notebookId: String, item: WordHistoryEntity, translationEdited: Boolean = false): Boolean {
-        if (notebookId.isBlank()) return false
-        if (listAllNotebooks().none { it.id == notebookId }) return false
-        val activeId = notebookId
+    fun appendOrUpdateItemInNotebookStrict(
+        notebookId: String,
+        item: WordHistoryEntity,
+        translationEdited: Boolean = false,
+        requireActiveNotebookMatch: Boolean = false,
+        isCommitStillValid: () -> Boolean = { true }
+    ): Pair<Boolean, List<WordHistoryEntity>?> {
         val targetKey = normalizeHistoryKey(item.word, item.type)
-        val existingTombstoneAt = loadDeletionTombstones(activeId)[targetKey]
-        if (existingTombstoneAt != null) {
-            clearDeletionTombstone(activeId, targetKey)
-            backupManager?.clearPendingDeletion(activeId, targetKey)
-        }
-        val effectiveIncomingItem = if (existingTombstoneAt != null && item.timestamp <= existingTombstoneAt) {
-            item.copy(timestamp = existingTombstoneAt + 1L)
-        } else {
-            item
-        }
+        var committedItem: WordHistoryEntity? = null
+        var committedItems: List<WordHistoryEntity>? = null
 
-        val items = loadNotebookHistory(notebookId).toMutableList()
-        val existingIndex = items.indexOfFirst {
-            normalizeHistoryKey(it.word, it.type) == targetKey
-        }
+        val savedOk = synchronized(this) {
+            if (!isCommitStillValid()) return@synchronized false
+            if (notebookId.isBlank() || isPrimaryNotebookTombstoned(notebookId)) return@synchronized false
+            if (requireActiveNotebookMatch && getActiveNotebookId() != notebookId) return@synchronized false
+            if (listAllNotebooks().none { it.id == notebookId }) return@synchronized false
 
-        val effectiveItem: WordHistoryEntity
-        val saved: Boolean
-        if (existingIndex >= 0) {
-            val existing = items[existingIndex]
-            val effectiveManual = if (translationEdited || effectiveIncomingItem.manualTranslation.isNotBlank()) {
-                effectiveIncomingItem.manualTranslation
+            val bm = backupManager
+            val existingItems: List<WordHistoryEntity> = if (bm != null && bm.hasExternalPrimaryFolder()) {
+                when (val ext = bm.loadHistoryFromPrimaryStrict(notebookId)) {
+                    is NotebookBackupManager.ExternalPrimaryReadResult.Reached -> {
+                        filterByTombstones(ext.items, loadDeletionTombstones(notebookId))
+                    }
+                    is NotebookBackupManager.ExternalPrimaryReadResult.ReachedNotFound -> {
+                        val expectedKey = getCurrentPrimaryRootKey()
+                        if (prefs.getString("$PREF_LOCAL_MIRROR_ROOT_KEY_PREFIX$notebookId", null) == expectedKey) {
+                            filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), loadDeletionTombstones(notebookId))
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    is NotebookBackupManager.ExternalPrimaryReadResult.Unreachable -> return@synchronized false
+                    is NotebookBackupManager.ExternalPrimaryReadResult.NotConfigured ->
+                        filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), loadDeletionTombstones(notebookId))
+                }
             } else {
-                existing.manualTranslation
+                filterByTombstones(loadNotebookHistoryLocalOnly(notebookId), loadDeletionTombstones(notebookId))
             }
-            effectiveItem = existing.copy(
-                meaningEnglish = effectiveIncomingItem.meaningEnglish.ifBlank { existing.meaningEnglish },
-                data = effectiveIncomingItem.data.ifBlank { existing.data },
-                rawJsonResult = effectiveIncomingItem.rawJsonResult.ifBlank { existing.rawJsonResult },
-                translationLanguage = effectiveIncomingItem.translationLanguage.ifBlank { existing.translationLanguage },
-                gender = effectiveIncomingItem.gender.ifBlank { existing.gender },
-                genderArticle = effectiveIncomingItem.genderArticle.ifBlank { existing.genderArticle },
-                manualTranslation = effectiveManual
-            )
-            if (effectiveItem != existing) {
-                items[existingIndex] = effectiveItem
-                saved = commitHistory(activeId, items)
+
+            if (!isCommitStillValid()) return@synchronized false
+            if (requireActiveNotebookMatch && getActiveNotebookId() != notebookId) return@synchronized false
+
+            val existingTombstoneAt = loadDeletionTombstones(notebookId)[targetKey]
+            val effectiveIncomingItem = if (existingTombstoneAt != null && item.timestamp <= existingTombstoneAt) {
+                item.copy(timestamp = existingTombstoneAt + 1L)
             } else {
-                saved = true
+                item
             }
-        } else {
-            val updated = mergeItemsCumulatively(items, listOf(effectiveIncomingItem))
-            effectiveItem = updated.first()
-            items.clear()
-            items.addAll(updated)
-            saved = commitHistory(activeId, items)
+
+            val items = existingItems.toMutableList()
+            val existingIndex = items.indexOfFirst {
+                normalizeHistoryKey(it.word, it.type) == targetKey
+            }
+
+            val effectiveItem: WordHistoryEntity
+            val saved: Boolean
+            if (existingIndex >= 0) {
+                val existing = items[existingIndex]
+                val effectiveManual = if (translationEdited || effectiveIncomingItem.manualTranslation.isNotBlank()) {
+                    effectiveIncomingItem.manualTranslation
+                } else {
+                    existing.manualTranslation
+                }
+                effectiveItem = existing.copy(
+                    meaningEnglish = effectiveIncomingItem.meaningEnglish.ifBlank { existing.meaningEnglish },
+                    data = effectiveIncomingItem.data.ifBlank { existing.data },
+                    rawJsonResult = effectiveIncomingItem.rawJsonResult.ifBlank { existing.rawJsonResult },
+                    translationLanguage = effectiveIncomingItem.translationLanguage.ifBlank { existing.translationLanguage },
+                    gender = effectiveIncomingItem.gender.ifBlank { existing.gender },
+                    genderArticle = effectiveIncomingItem.genderArticle.ifBlank { existing.genderArticle },
+                    manualTranslation = effectiveManual
+                )
+                if (effectiveItem != existing) {
+                    items[existingIndex] = effectiveItem
+                    if (!isCommitStillValid()) return@synchronized false
+                    if (requireActiveNotebookMatch && getActiveNotebookId() != notebookId) return@synchronized false
+                    saved = commitHistory(notebookId, items)
+                } else {
+                    saved = true
+                }
+            } else {
+                val updated = mergeItemsCumulatively(items, listOf(effectiveIncomingItem))
+                effectiveItem = updated.first()
+                items.clear()
+                items.addAll(updated)
+                if (!isCommitStillValid()) return@synchronized false
+                if (requireActiveNotebookMatch && getActiveNotebookId() != notebookId) return@synchronized false
+                saved = commitHistory(notebookId, items)
+            }
+
+            if (!saved) return@synchronized false
+
+            if (existingTombstoneAt != null) {
+                clearDeletionTombstone(notebookId, targetKey)
+                backupManager?.clearPendingDeletion(notebookId, targetKey)
+            }
+            committedItem = effectiveItem
+            committedItems = items.toList()
+            true
         }
 
-        if (!saved) return false
+        if (!savedOk) return false to null
 
-        try {
-            syncInternalBackupCumulatively(
-                notebookId = activeId,
-                incomingItems = items,
+        val finalItem = committedItem ?: return true to committedItems
+        val finalItems = committedItems ?: return true to null
+        val bm = backupManager
+        if (bm != null) {
+            bm.syncEntryAddedAsync(
+                notebookId = notebookId,
+                item = finalItem,
+                fullUpdatedItems = finalItems,
                 editedTranslationKey = targetKey.takeIf { translationEdited },
-                preferIncomingOnEqualTimestamp = true
+                includeShieldBackup = true
             )
-        } catch (e: Exception) {
-            Log.e(TAG, "Error syncing shield backup", e)
+        } else {
+            try {
+                syncInternalBackupCumulatively(
+                    notebookId = notebookId,
+                    incomingItems = finalItems,
+                    editedTranslationKey = targetKey.takeIf { translationEdited },
+                    preferIncomingOnEqualTimestamp = true
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Error syncing shield backup", e)
+            }
         }
-
-        try {
-            backupManager?.syncEntryAdded(activeId, effectiveItem, fullUpdatedItems = items, editedTranslationKey = targetKey.takeIf { translationEdited })
-        } catch (e: Exception) {
-            Log.e(TAG, "Error syncing added entry to backups", e)
-        }
-        return saved
+        return true to finalItems
     }
 
-    @Synchronized
-    fun deleteItemInActiveHistory(id: Long, word: String? = null, type: String? = null): Boolean {
-        val activeId = getActiveNotebookId()
-        if (activeId.isBlank()) return false
-        val items = loadActiveHistory().toMutableList()
-        val matchedPrimary = items.filter {
-            ((word == null || type == null) && it.id == id) || (word != null && type != null &&
-                it.word.trim().equals(word.trim(), ignoreCase = true) &&
-                it.type.trim().equals(type.trim(), ignoreCase = true))
-        }
-        val sysBackupItems = loadSystemBackupHistory(activeId)
-        val matchedBackup = sysBackupItems.filter {
-            ((word == null || type == null) && it.id == id) || (word != null && type != null &&
-                it.word.trim().equals(word.trim(), ignoreCase = true) &&
-                it.type.trim().equals(type.trim(), ignoreCase = true))
-        }
-        val allMatched = matchedPrimary + matchedBackup
-        val maxTs = allMatched.maxOfOrNull { it.timestamp } ?: 0L
-        val deletedAt = maxOf(System.currentTimeMillis(), maxTs)
+    fun appendOrUpdateItemInNotebook(notebookId: String, item: WordHistoryEntity, translationEdited: Boolean = false): Boolean {
+        return appendOrUpdateItemInNotebookStrict(
+            notebookId = notebookId,
+            item = item,
+            translationEdited = translationEdited,
+            requireActiveNotebookMatch = false
+        ).first
+    }
 
-        val keysToTombstone = buildSet {
-            if (word != null && type != null) add(normalizeHistoryKey(word, type))
-            allMatched.forEach { add(normalizeHistoryKey(it.word, it.type)) }
-        }
-        keysToTombstone.forEach { recordDeletionTombstone(activeId, it, deletedAt) }
+    fun deleteItemInActiveHistory(
+        id: Long,
+        word: String? = null,
+        type: String? = null,
+        expectedNotebookId: String? = null,
+        isCommitStillValid: () -> Boolean = { true }
+    ): Boolean {
+        var committedNotebookId: String? = null
+        var committedDeletedAt = 0L
+        var committedWord: String? = word
+        var committedType: String? = type
+        var committedItems: List<WordHistoryEntity>? = null
 
-        val resolvedWord = word ?: allMatched.firstOrNull()?.word
-        val resolvedType = type ?: allMatched.firstOrNull()?.type
+        val committed = synchronized(this) {
+            if (!isCommitStillValid()) return@synchronized false
+            val activeId = getActiveNotebookId()
+            if (activeId.isBlank()) return@synchronized false
+            if (!expectedNotebookId.isNullOrBlank() && activeId != expectedNotebookId) return@synchronized false
 
-        val removed = items.removeAll {
-            ((word == null || type == null) && it.id == id) || (word != null && type != null &&
-                it.word.trim().equals(word.trim(), ignoreCase = true) &&
-                it.type.trim().equals(type.trim(), ignoreCase = true))
+            val items = loadActiveHistory().toMutableList()
+            val matchedPrimary = items.filter {
+                ((word == null || type == null) && it.id == id) || (word != null && type != null &&
+                    it.word.trim().equals(word.trim(), ignoreCase = true) &&
+                    it.type.trim().equals(type.trim(), ignoreCase = true))
+            }
+            val maxTs = matchedPrimary.maxOfOrNull { it.timestamp } ?: 0L
+            val deletedAt = maxOf(System.currentTimeMillis(), maxTs)
+
+            val keysToTombstone = buildSet {
+                if (word != null && type != null) add(normalizeHistoryKey(word, type))
+                matchedPrimary.forEach { add(normalizeHistoryKey(it.word, it.type)) }
+            }
+            val removed = items.removeAll {
+                ((word == null || type == null) && it.id == id) || (word != null && type != null &&
+                    it.word.trim().equals(word.trim(), ignoreCase = true) &&
+                    it.type.trim().equals(type.trim(), ignoreCase = true))
+            }
+            if (!isCommitStillValid()) return@synchronized false
+            if (removed && !commitHistory(activeId, items)) {
+                return@synchronized false
+            }
+
+            keysToTombstone.forEach { recordDeletionTombstone(activeId, it, deletedAt) }
+            committedNotebookId = activeId
+            committedDeletedAt = deletedAt
+            committedWord = word ?: matchedPrimary.firstOrNull()?.word
+            committedType = type ?: matchedPrimary.firstOrNull()?.type
+            committedItems = items.toList()
+            true
         }
-        if (removed) {
-            commitHistory(activeId, items)
-        }
-        deleteFromInternalSystemBackup(activeId, id, resolvedWord, resolvedType)
-        try {
-            backupManager?.syncEntryDeleted(
-                notebookId = activeId,
+
+        if (!committed) return false
+        val targetNbId = committedNotebookId ?: return false
+        deleteFromInternalSystemBackup(targetNbId, id, committedWord, committedType)
+        val bm = backupManager
+        if (bm != null) {
+            val preRecorded = try {
+                bm.recordPendingEntryDeleted(targetNbId, committedWord, committedType, committedDeletedAt)
+            } catch (_: Exception) {
+                null
+            }
+            bm.syncEntryDeletedAsync(
+                notebookId = targetNbId,
                 itemId = id,
-                word = resolvedWord,
-                type = resolvedType,
-                deletedAt = deletedAt,
-                fullUpdatedItems = items
+                word = committedWord,
+                type = committedType,
+                deletedAt = committedDeletedAt,
+                fullUpdatedItems = committedItems,
+                preRecorded = preRecorded
             )
-        } catch (e: Exception) {
-            Log.e(TAG, "Error syncing deleted entry to backups", e)
         }
         return true
     }
@@ -3783,15 +4094,16 @@ class NotebookRepository(private val context: Context) {
      * Reuses parsed metadata when `(lastModified, fileSize)` are unchanged to avoid re-streaming JSON.
      * Never creates files, folders, or placeholder entries.
      */
-    @Synchronized
     fun listSystemBackupNotebooks(
         knownPrimaryNotebooks: List<Notebook>? = null
     ): List<BackupNotebookEntry> {
-        val descriptors = collectShieldFileDescriptorsReadOnly()
-        if (descriptors.isEmpty()) return emptyList()
+        val validPrimaryList = knownPrimaryNotebooks ?: synchronized(this) { listAllNotebooks() }
+        val validPrimaryById = validPrimaryList.associateBy { it.id }
+        return synchronized(shieldLock) {
+            val descriptors = collectShieldFileDescriptorsReadOnly()
+            if (descriptors.isEmpty()) return@synchronized emptyList()
 
-        val validPrimaryById = (knownPrimaryNotebooks ?: listAllNotebooks()).associateBy { it.id }
-        val entries = mutableListOf<BackupNotebookEntry>()
+            val entries = mutableListOf<BackupNotebookEntry>()
 
         fun emitEntryFromSummary(
             meta: CachedShieldEntryMeta,
@@ -4018,17 +4330,18 @@ class NotebookRepository(private val context: Context) {
             }
         }
 
-        return entries
-            .groupBy { it.notebookId.ifBlank { it.uniqueKey } }
-            .values
-            .mapNotNull { group ->
-                group.maxByOrNull { entry ->
-                    entry.wordCount.toLong() * 1000L + (entry.lastModified / 1000L)
+            return@synchronized entries
+                .groupBy { it.notebookId.ifBlank { it.uniqueKey } }
+                .values
+                .mapNotNull { group ->
+                    group.maxByOrNull { entry ->
+                        entry.wordCount.toLong() * 1000L + (entry.lastModified / 1000L)
+                    }
                 }
-            }
-            .sortedWith(String.CASE_INSENSITIVE_ORDER.let { cmp ->
-                Comparator { a, b -> cmp.compare(a.displayName.trim(), b.displayName.trim()) }
-            })
+                .sortedWith(String.CASE_INSENSITIVE_ORDER.let { cmp ->
+                    Comparator { a, b -> cmp.compare(a.displayName.trim(), b.displayName.trim()) }
+                })
+        }
     }
 
     /**

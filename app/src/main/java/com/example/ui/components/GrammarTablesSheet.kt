@@ -303,17 +303,17 @@ fun GrammarTablesSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .padding(end = 12.dp)
                         .testTag("grammar_header_title")
                 )
-
-                CompactSpeechSpeedCapsule(
-                    speed = ttsSpeed,
-                    onSpeedChange = onTtsSpeedChange,
-                    appLanguage = appLanguage,
-                    modifier = Modifier.testTag("speech_rate_button")
-                )
             }
+
+            UnifiedSpeechSpeedControl(
+                speed = ttsSpeed,
+                onSpeedChange = onTtsSpeedChange,
+                appLanguage = appLanguage,
+                buttonTestTag = "speech_rate_button",
+                modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
+            )
 
             // Category Tabs: [ Pronouns ]  [ Prepositions ]  [ Pronunciation Guide ]
             val safeTabIndex = selectedTabIndex.coerceIn(0, (tabTitles.size - 1).coerceAtLeast(0))

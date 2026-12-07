@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -659,7 +660,7 @@ fun NatureGradientSphereColorPicker(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             border = BorderStroke(1.2.dp, borderColor),
             modifier = modifier
-                .fillMaxWidth(0.95f)
+                .fillMaxWidth(0.96f)
                 .widthIn(max = 520.dp)
                 .heightIn(max = maxDialogHeight)
                 .shadow(12.dp, ControlMetrics.panel)
@@ -675,7 +676,7 @@ fun NatureGradientSphereColorPicker(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // ==========================================
@@ -684,11 +685,11 @@ fun NatureGradientSphereColorPicker(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(32.dp)
                                 .clip(CircleShape)
                                 .background(primaryAccent.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
@@ -697,40 +698,39 @@ fun NatureGradientSphereColorPicker(
                                 imageVector = Icons.Default.Palette,
                                 contentDescription = null,
                                 tint = primaryAccent,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = strings.naturePickerTitle,
-                                fontSize = 15.5.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = textDark,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                             Text(
                                 text = strings.naturePickerSubtitle,
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = textMuted,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Visible
                             )
                         }
 
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = strings.close,
                                 tint = textMuted,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -1015,9 +1015,8 @@ fun NatureGradientSphereColorPicker(
                                                     .height(ControlMetrics.compact)
                                                     .testTag("color_wheel_default_neutral_button")
                                             ) {
-                                                Text(
+                                                DialogSingleLineButtonText(
                                                     text = strings.exportTableColorDefaultNeutral,
-                                                    fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = textDark
                                                 )
@@ -1454,14 +1453,11 @@ fun NatureGradientSphereColorPicker(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                 modifier = Modifier
                                     .widthIn(min = 96.dp)
-                                    .height(ControlMetrics.standard)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("add_custom_color_button")
                             ) {
-                                AutoSizingText(
+                                DialogSingleLineButtonText(
                                     text = strings.colorPickerAddButton,
-                                    maxFontSize = 13.sp,
-                                    minFontSize = 9.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
                                     color = textDark
                                 )
                             }
@@ -1475,65 +1471,35 @@ fun NatureGradientSphereColorPicker(
                     // ==========================================
                     // 7. BOTTOM ACTIONS: Cancel / Confirm
                     // ==========================================
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            shape = ControlMetrics.shape,
-                            border = BorderStroke(1.dp, borderColor),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = textDark
+                    AdaptiveDialogActionBar(
+                        modifier = Modifier.padding(top = 2.dp),
+                        actions = listOf(
+                            DialogActionItem(
+                                label = strings.cancel,
+                                onClick = onDismiss,
+                                style = DialogActionStyle.OUTLINED,
+                                testTag = "color_picker_cancel_button",
+                                contentColor = textDark,
+                                borderColor = borderColor
                             ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(ControlMetrics.standard)
-                                .testTag("color_picker_cancel_button")
-                        ) {
-                            AutoSizingText(
-                                text = strings.cancel,
-                                maxFontSize = 12.sp,
-                                minFontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = textDark
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                val finalHex = if (CustomColorManager.isValidHex(hexInputText)) {
-                                    CustomColorManager.normalizeHex(hexInputText)
-                                } else {
-                                    currentHex
-                                }
-                                onColorChosen(finalHex)
-                            },
-                            shape = ControlMetrics.shape,
-                            colors = ButtonDefaults.buttonColors(
+                            DialogActionItem(
+                                label = strings.confirm,
+                                onClick = {
+                                    val finalHex = if (CustomColorManager.isValidHex(hexInputText)) {
+                                        CustomColorManager.normalizeHex(hexInputText)
+                                    } else {
+                                        currentHex
+                                    }
+                                    onColorChosen(finalHex)
+                                },
+                                style = DialogActionStyle.PRIMARY,
+                                testTag = "color_picker_apply_button",
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(ControlMetrics.standard)
-                                .testTag("color_picker_apply_button")
-                        ) {
-                            AutoSizingText(
-                                text = strings.confirm,
-                                maxFontSize = 12.sp,
-                                minFontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimary
                             )
-                        }
-                    }
+                        ),
+                        horizontalSpacing = 10.dp
+                    )
                 }
             }
         }
@@ -1572,6 +1538,10 @@ fun NatureGradientSphereColorPicker(
         val targetHex = colorToDelete!!
         AlertDialog(
             onDismissRequest = { colorToDelete = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
             shape = ControlMetrics.dialog,
             containerColor = cardBg,
             title = {
@@ -1602,54 +1572,27 @@ fun NatureGradientSphereColorPicker(
                 }
             },
             confirmButton = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { colorToDelete = null },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(ControlMetrics.standard),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, borderColor),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = textDark),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.cancel,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            color = textDark,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            CustomColorManager.removeCustomColor(context, targetHex)
-                            customColors = CustomColorManager.getCustomColors(context)
-                            colorToDelete = null
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(ControlMetrics.standard),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
+                AdaptiveDialogActionBar(
+                    actions = listOf(
+                        DialogActionItem(
+                            label = strings.cancel,
+                            onClick = { colorToDelete = null },
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = textDark,
+                            borderColor = borderColor
                         ),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        shape = ControlMetrics.shape
-                    ) {
-                        AutoSizingText(
-                            text = strings.confirm,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onError,
-                            fontWeight = FontWeight.SemiBold
+                        DialogActionItem(
+                            label = strings.confirm,
+                            onClick = {
+                                CustomColorManager.removeCustomColor(context, targetHex)
+                                customColors = CustomColorManager.getCustomColors(context)
+                                colorToDelete = null
+                            },
+                            style = DialogActionStyle.DESTRUCTIVE
                         )
-                    }
-                }
+                    ),
+                    horizontalSpacing = 10.dp
+                )
             }
         )
     }
@@ -2436,63 +2379,35 @@ private fun SavedColorsManagementDialog(
                             border = BorderStroke(1.dp, borderColor),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = textDark),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            modifier = Modifier.height(ControlMetrics.standard)
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            AutoSizingText(
+                            DialogSingleLineButtonText(
                                 text = strings.colorPickerAddButton,
-                                maxFontSize = 13.sp,
-                                minFontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
                                 color = textDark
                             )
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, borderColor),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = textDark),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(ControlMetrics.standard)
-                    ) {
-                        AutoSizingText(
-                            text = strings.cancel,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            color = textDark,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Button(
-                        onClick = onDismiss,
-                        shape = ControlMetrics.shape,
-                        colors = ButtonDefaults.buttonColors(
+                AdaptiveDialogActionBar(
+                    actions = listOf(
+                        DialogActionItem(
+                            label = strings.cancel,
+                            onClick = onDismiss,
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = textDark,
+                            borderColor = borderColor
+                        ),
+                        DialogActionItem(
+                            label = strings.confirm,
+                            onClick = onDismiss,
+                            style = DialogActionStyle.PRIMARY,
                             containerColor = primaryAccent,
                             contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(ControlMetrics.standard)
-                    ) {
-                        AutoSizingText(
-                            text = strings.confirm,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.SemiBold
                         )
-                    }
-                }
+                    ),
+                    horizontalSpacing = 10.dp
+                )
             }
         }
     }

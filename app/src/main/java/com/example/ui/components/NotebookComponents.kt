@@ -81,13 +81,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.MaterialTheme
 import com.example.ui.theme.GeoBorder
 import com.example.data.notebook.BackupNotebookEntry
@@ -716,6 +721,10 @@ fun CreateNotebookDialog(
     CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
         AlertDialog(
             onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -954,6 +963,373 @@ fun AutoSizingText(
     )
 }
 
+val DIALOG_BUTTON_FONT_SIZE: TextUnit = 11.sp
+
+private data class DialogActionLayoutTier(
+    val horizontalPadding: Dp,
+    val horizontalGap: Dp,
+    val iconGap: Dp,
+    val iconSize: Dp
+)
+
+enum class DialogActionStyle {
+    PRIMARY,
+    OUTLINED,
+    DESTRUCTIVE
+}
+
+data class DialogActionItem(
+    val label: String,
+    val onClick: () -> Unit,
+    val style: DialogActionStyle = DialogActionStyle.OUTLINED,
+    val enabled: Boolean = true,
+    val icon: ImageVector? = null,
+    val isLoading: Boolean = false,
+    val testTag: String? = null,
+    val containerColor: Color? = null,
+    val contentColor: Color? = null,
+    val borderColor: Color? = null,
+    val iconTint: Color? = null
+)
+
+@Composable
+fun DialogSingleLineButtonText(
+    text: String,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        fontSize = DIALOG_BUTTON_FONT_SIZE,
+        letterSpacing = 0.sp,
+        fontWeight = fontWeight,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Visible
+    )
+}
+
+@Composable
+private fun DialogActionButton(
+    item: DialogActionItem,
+    buttonHeight: Dp,
+    horizontalPadding: Dp = 8.dp,
+    iconGap: Dp = 5.dp,
+    iconSize: Dp = 15.dp,
+    modifier: Modifier = Modifier
+) {
+    val resolvedModifier = modifier
+        .defaultMinSize(minWidth = 48.dp, minHeight = buttonHeight)
+        .heightIn(min = buttonHeight)
+        .let { base -> if (item.testTag != null) base.testTag(item.testTag) else base }
+
+    when (item.style) {
+        DialogActionStyle.OUTLINED -> {
+            val resolvedContentColor = item.contentColor ?: MaterialTheme.colorScheme.onSurface
+            val resolvedBorderColor = (item.borderColor ?: MaterialTheme.colorScheme.outlineVariant)
+                .let { if (item.enabled) it else it.copy(alpha = 0.5f) }
+            val resolvedContainerColor = item.containerColor ?: Color.Transparent
+            OutlinedButton(
+                onClick = item.onClick,
+                enabled = item.enabled,
+                shape = ControlMetrics.shape,
+                border = BorderStroke(1.dp, resolvedBorderColor),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContentColor = resolvedContentColor.copy(alpha = 0.5f)
+                ),
+                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 0.dp),
+                modifier = resolvedModifier
+            ) {
+                DialogActionButtonContent(
+                    item = item,
+                    resolvedTextColor = if (item.enabled) resolvedContentColor else resolvedContentColor.copy(alpha = 0.5f),
+                    fontWeight = FontWeight.SemiBold,
+                    iconGap = iconGap,
+                    iconSize = iconSize
+                )
+            }
+        }
+        DialogActionStyle.PRIMARY, DialogActionStyle.DESTRUCTIVE -> {
+            val defaultContainer = if (item.style == DialogActionStyle.DESTRUCTIVE) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
+            val defaultContent = if (item.style == DialogActionStyle.DESTRUCTIVE) {
+                MaterialTheme.colorScheme.onError
+            } else {
+                MaterialTheme.colorScheme.onPrimary
+            }
+            val resolvedContainerColor = item.containerColor ?: defaultContainer
+            val resolvedContentColor = item.contentColor ?: defaultContent
+            Button(
+                onClick = item.onClick,
+                enabled = item.enabled,
+                shape = ControlMetrics.shape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = resolvedContainerColor,
+                    contentColor = resolvedContentColor,
+                    disabledContainerColor = resolvedContainerColor.copy(alpha = 0.42f),
+                    disabledContentColor = resolvedContentColor.copy(alpha = 0.6f)
+                ),
+                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 0.dp),
+                modifier = resolvedModifier
+            ) {
+                DialogActionButtonContent(
+                    item = item,
+                    resolvedTextColor = if (item.enabled) resolvedContentColor else resolvedContentColor.copy(alpha = 0.6f),
+                    fontWeight = FontWeight.SemiBold,
+                    iconGap = iconGap,
+                    iconSize = iconSize
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogActionButtonContent(
+    item: DialogActionItem,
+    resolvedTextColor: Color,
+    fontWeight: FontWeight,
+    iconGap: Dp = 5.dp,
+    iconSize: Dp = 15.dp
+) {
+    if (item.isLoading) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 2.dp,
+            color = resolvedTextColor
+        )
+        Spacer(modifier = Modifier.width(iconGap))
+    } else if (item.icon != null) {
+        Icon(
+            imageVector = item.icon,
+            contentDescription = null,
+            tint = item.iconTint ?: resolvedTextColor,
+            modifier = Modifier.size(iconSize)
+        )
+        Spacer(modifier = Modifier.width(iconGap))
+    }
+    DialogSingleLineButtonText(
+        text = item.label,
+        color = resolvedTextColor,
+        fontWeight = fontWeight
+    )
+}
+
+/**
+ * Uniform dialog action bar:
+ * - Renders every button label at one consistent readable font size ([DIALOG_BUTTON_FONT_SIZE]) on one line.
+ * - Evaluates comfortable, compact, and tight horizontal padding/gap tiers using intrinsic single-line widths
+ *   (accounting for icons, gaps, and padding) so localized rows such as [Abbrechen | Teilen | Bestätigen]
+ *   fit cleanly in one row without wrapping, ellipses, or clipping.
+ * - Falls back to full-width vertical stacking only when a single row cannot physically fit all labels.
+ */
+@Composable
+fun AdaptiveDialogActionBar(
+    actions: List<DialogActionItem>,
+    modifier: Modifier = Modifier,
+    horizontalSpacing: Dp = 8.dp,
+    verticalSpacing: Dp = 8.dp,
+    buttonHeight: Dp = 48.dp
+) {
+    if (actions.isEmpty()) return
+
+    SubcomposeLayout(modifier = modifier.fillMaxWidth()) { constraints ->
+        val vGapPx = verticalSpacing.roundToPx()
+        val minButtonHeightPx = buttonHeight.roundToPx()
+        val hasBoundedWidth = constraints.hasBoundedWidth && constraints.maxWidth > 0 && constraints.maxWidth < Constraints.Infinity
+
+        val tiers = if (actions.size <= 1) {
+            listOf(
+                DialogActionLayoutTier(
+                    horizontalPadding = 8.dp,
+                    horizontalGap = 0.dp,
+                    iconGap = 5.dp,
+                    iconSize = 15.dp
+                ),
+                DialogActionLayoutTier(
+                    horizontalPadding = 4.dp,
+                    horizontalGap = 0.dp,
+                    iconGap = 3.dp,
+                    iconSize = 13.5.dp
+                )
+            )
+        } else {
+            listOf(
+                DialogActionLayoutTier(
+                    horizontalPadding = 8.dp,
+                    horizontalGap = horizontalSpacing,
+                    iconGap = 5.dp,
+                    iconSize = 15.dp
+                ),
+                DialogActionLayoutTier(
+                    horizontalPadding = 6.dp,
+                    horizontalGap = minOf(horizontalSpacing, 6.dp),
+                    iconGap = 4.dp,
+                    iconSize = 14.dp
+                ),
+                DialogActionLayoutTier(
+                    horizontalPadding = 4.dp,
+                    horizontalGap = minOf(horizontalSpacing, 4.dp),
+                    iconGap = 3.dp,
+                    iconSize = 13.5.dp
+                )
+            )
+        }
+
+        var winningTier: DialogActionLayoutTier? = null
+        var winningGapPx = 0
+        var winningIntrinsicPlaceables: List<androidx.compose.ui.layout.Placeable> = emptyList()
+
+        for ((tierIndex, tier) in tiers.withIndex()) {
+            val intrinsicPlaceables = subcompose("intrinsic_$tierIndex") {
+                actions.forEach { item ->
+                    DialogActionButton(
+                        item = item,
+                        buttonHeight = buttonHeight,
+                        horizontalPadding = tier.horizontalPadding,
+                        iconGap = tier.iconGap,
+                        iconSize = tier.iconSize
+                    )
+                }
+            }.map { measurable ->
+                measurable.measure(
+                    Constraints(
+                        minWidth = 0,
+                        maxWidth = Constraints.Infinity,
+                        minHeight = minButtonHeightPx,
+                        maxHeight = Constraints.Infinity
+                    )
+                )
+            }
+
+            val gapPx = tier.horizontalGap.roundToPx()
+            val totalGapPx = gapPx * (actions.size - 1)
+            val totalIntrinsicPx = intrinsicPlaceables.sumOf { it.width }
+
+            if (!hasBoundedWidth || totalIntrinsicPx + totalGapPx <= constraints.maxWidth) {
+                winningTier = tier
+                winningGapPx = gapPx
+                winningIntrinsicPlaceables = intrinsicPlaceables
+                break
+            }
+        }
+
+        if (winningTier != null) {
+            val totalGapPx = winningGapPx * (actions.size - 1)
+            val totalIntrinsicPx = winningIntrinsicPlaceables.sumOf { it.width }
+            val maxAvailableWidth = if (hasBoundedWidth) constraints.maxWidth else totalIntrinsicPx + totalGapPx
+            val usableWidth = (maxAvailableWidth - totalGapPx).coerceAtLeast(0)
+            val equalWidth = usableWidth / actions.size
+            val allFitEqual = winningIntrinsicPlaceables.all { it.width <= equalWidth }
+
+            val widths = IntArray(actions.size)
+            if (actions.size == 1) {
+                widths[0] = maxAvailableWidth
+            } else if (allFitEqual) {
+                val remainder = usableWidth - (equalWidth * actions.size)
+                for (i in actions.indices) {
+                    widths[i] = equalWidth + if (i == actions.lastIndex) remainder else 0
+                }
+            } else {
+                val extra = (usableWidth - totalIntrinsicPx).coerceAtLeast(0)
+                var assigned = 0
+                for (i in actions.indices) {
+                    if (i == actions.lastIndex) {
+                        widths[i] = (usableWidth - assigned).coerceAtLeast(winningIntrinsicPlaceables[i].width)
+                    } else {
+                        val share = if (totalIntrinsicPx > 0) {
+                            (extra.toLong() * winningIntrinsicPlaceables[i].width / totalIntrinsicPx).toInt()
+                        } else {
+                            0
+                        }
+                        widths[i] = winningIntrinsicPlaceables[i].width + share
+                        assigned += widths[i]
+                    }
+                }
+            }
+
+            val rowPlaceables = subcompose("row") {
+                actions.forEach { item ->
+                    DialogActionButton(
+                        item = item,
+                        buttonHeight = buttonHeight,
+                        horizontalPadding = winningTier.horizontalPadding,
+                        iconGap = winningTier.iconGap,
+                        iconSize = winningTier.iconSize
+                    )
+                }
+            }.mapIndexed { index, measurable ->
+                val targetW = widths[index].coerceAtLeast(0)
+                measurable.measure(
+                    Constraints(
+                        minWidth = targetW,
+                        maxWidth = targetW,
+                        minHeight = minButtonHeightPx,
+                        maxHeight = Constraints.Infinity
+                    )
+                )
+            }
+
+            val rowHeight = rowPlaceables.maxOfOrNull { it.height } ?: minButtonHeightPx
+            val totalWidth = if (hasBoundedWidth) maxAvailableWidth else (widths.sum() + totalGapPx)
+            layout(totalWidth, rowHeight) {
+                var x = 0
+                rowPlaceables.forEachIndexed { index, placeable ->
+                    val y = (rowHeight - placeable.height) / 2
+                    placeable.placeRelative(x, y)
+                    x += placeable.width
+                    if (index < rowPlaceables.lastIndex) {
+                        x += winningGapPx
+                    }
+                }
+            }
+        } else {
+            val stackTier = tiers.last()
+            val maxAvailableWidth = constraints.maxWidth
+            val columnPlaceables = subcompose("column") {
+                actions.forEach { item ->
+                    DialogActionButton(
+                        item = item,
+                        buttonHeight = buttonHeight,
+                        horizontalPadding = stackTier.horizontalPadding,
+                        iconGap = stackTier.iconGap,
+                        iconSize = stackTier.iconSize
+                    )
+                }
+            }.map { measurable ->
+                measurable.measure(
+                    Constraints(
+                        minWidth = maxAvailableWidth,
+                        maxWidth = maxAvailableWidth,
+                        minHeight = minButtonHeightPx,
+                        maxHeight = Constraints.Infinity
+                    )
+                )
+            }
+
+            val totalHeight = columnPlaceables.sumOf { it.height } + vGapPx * (columnPlaceables.size - 1)
+            layout(maxAvailableWidth, totalHeight) {
+                var y = 0
+                columnPlaceables.forEachIndexed { index, placeable ->
+                    placeable.placeRelative(0, y)
+                    y += placeable.height
+                    if (index < columnPlaceables.lastIndex) {
+                        y += vGapPx
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 
 /**
@@ -991,8 +1367,10 @@ fun JsonExportActionDialog(
     CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
         AlertDialog(
             onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp)
                 .testTag("json_export_action_dialog"),
             shape = ControlMetrics.panel,
             containerColor = palette.dialogSurface,
@@ -1096,85 +1474,40 @@ fun JsonExportActionDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onShare,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(ControlMetrics.primary),
-                            shape = ControlMetrics.shape,
-                            border = BorderStroke(1.dp, palette.cardBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = palette.onSurface
+                    AdaptiveDialogActionBar(
+                        actions = listOf(
+                            DialogActionItem(
+                                label = strings.share,
+                                onClick = onShare,
+                                style = DialogActionStyle.OUTLINED,
+                                icon = Icons.Default.Share,
+                                contentColor = palette.onSurface,
+                                borderColor = palette.cardBorder,
+                                iconTint = palette.onSurface
                             ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = null,
-                                tint = palette.onSurface,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            AutoSizingText(
-                                text = strings.share,
-                                maxFontSize = 12.sp,
-                                minFontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.onSurface
-                            )
-                        }
-
-                        Button(
-                            onClick = onSaveToFile,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(ControlMetrics.primary),
-                            shape = ControlMetrics.shape,
-                            colors = ButtonDefaults.buttonColors(
+                            DialogActionItem(
+                                label = strings.confirm,
+                                onClick = onSaveToFile,
+                                style = DialogActionStyle.PRIMARY,
+                                icon = Icons.Default.Save,
                                 containerColor = palette.primary,
-                                contentColor = palette.onPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Save,
-                                contentDescription = null,
-                                tint = palette.onPrimary,
-                                modifier = Modifier.size(16.dp)
+                                contentColor = palette.onPrimary,
+                                iconTint = palette.onPrimary
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            AutoSizingText(
-                                text = strings.confirm,
-                                maxFontSize = 12.sp,
-                                minFontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.onPrimary
-                            )
-                        }
-                    }
-
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ControlMetrics.standard),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, palette.cardBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onSurface),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.cancel,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            color = palette.onSurface,
-                            fontWeight = FontWeight.SemiBold
                         )
-                    }
+                    )
+
+                    AdaptiveDialogActionBar(
+                        actions = listOf(
+                            DialogActionItem(
+                                label = strings.cancel,
+                                onClick = onDismiss,
+                                style = DialogActionStyle.OUTLINED,
+                                contentColor = palette.onSurface,
+                                borderColor = palette.cardBorder
+                            )
+                        )
+                    )
                 }
             },
             dismissButton = null
@@ -1199,6 +1532,10 @@ fun SelectNotebooksExportDialog(
     CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
         AlertDialog(
             onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1238,14 +1575,11 @@ fun SelectNotebooksExportDialog(
                             shape = ControlMetrics.shape,
                             border = BorderStroke(1.dp, palette.cardBorder),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onSurface),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(ControlMetrics.compact)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                         ) {
-                            AutoSizingText(
+                            DialogSingleLineButtonText(
                                 text = strings.selectAll,
-                                maxFontSize = 12.sp,
-                                minFontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
                                 color = palette.onSurface
                             )
                         }
@@ -1384,8 +1718,10 @@ fun ImportSingleChoiceDialog(
     CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
         AlertDialog(
             onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp)
                 .testTag("import_single_choice_dialog"),
             icon = {
                 Icon(
@@ -1455,71 +1791,31 @@ fun ImportSingleChoiceDialog(
                 }
             },
             confirmButton = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { onCreateAsNew(notebookName.trim().ifBlank { detectedName }) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ControlMetrics.primary),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, palette.cardBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = palette.onSurface
+                AdaptiveDialogActionBar(
+                    actions = listOf(
+                        DialogActionItem(
+                            label = strings.importAsNewNotebookButton,
+                            onClick = { onCreateAsNew(notebookName.trim().ifBlank { detectedName }) },
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = palette.onSurface,
+                            borderColor = palette.cardBorder
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.importAsNewNotebookButton,
-                            maxFontSize = 14.sp,
-                            minFontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.onSurface
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onMergeIntoActive,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ControlMetrics.primary),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, palette.cardBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = palette.onSurface
+                        DialogActionItem(
+                            label = strings.mergeIntoActiveNotebookButton,
+                            onClick = onMergeIntoActive,
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = palette.onSurface,
+                            borderColor = palette.cardBorder
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.mergeIntoActiveNotebookButton,
-                            maxFontSize = 14.sp,
-                            minFontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.onSurface
+                        DialogActionItem(
+                            label = strings.cancel,
+                            onClick = onDismiss,
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = palette.onSurface,
+                            borderColor = palette.cardBorder
                         )
-                    }
-
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ControlMetrics.standard),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, palette.cardBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onSurface),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.cancel,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.onSurface
-                        )
-                    }
-                }
+                    )
+                )
             },
             containerColor = palette.dialogSurface,
             shape = ControlMetrics.panel
@@ -1547,8 +1843,10 @@ fun ImportMultiChoiceDialog(
     CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
         AlertDialog(
             onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
             modifier = Modifier
-                .fillMaxWidth(0.92f)
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp)
                 .testTag("import_multi_choice_dialog"),
             icon = {
                 Icon(
@@ -1616,71 +1914,31 @@ fun ImportMultiChoiceDialog(
                 }
             },
             confirmButton = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onImportAllSeparate,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ControlMetrics.primary),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, palette.cardBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = palette.onSurface
+                AdaptiveDialogActionBar(
+                    actions = listOf(
+                        DialogActionItem(
+                            label = strings.importAllSeparateButton(notebookNames.size),
+                            onClick = onImportAllSeparate,
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = palette.onSurface,
+                            borderColor = palette.cardBorder
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.importAllSeparateButton(notebookNames.size),
-                            maxFontSize = 14.sp,
-                            minFontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.onSurface
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = { onImportAsSingle(singleNotebookName.trim().ifBlank { fallbackName }) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ControlMetrics.primary),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, palette.cardBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = palette.onSurface
+                        DialogActionItem(
+                            label = strings.importAsOneCombinedButton,
+                            onClick = { onImportAsSingle(singleNotebookName.trim().ifBlank { fallbackName }) },
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = palette.onSurface,
+                            borderColor = palette.cardBorder
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.importAsOneCombinedButton,
-                            maxFontSize = 14.sp,
-                            minFontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.onSurface
+                        DialogActionItem(
+                            label = strings.cancel,
+                            onClick = onDismiss,
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = palette.onSurface,
+                            borderColor = palette.cardBorder
                         )
-                    }
-
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ControlMetrics.standard),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, palette.cardBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onSurface),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.cancel,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.onSurface
-                        )
-                    }
-                }
+                    )
+                )
             },
             containerColor = palette.dialogSurface,
             shape = ControlMetrics.panel
@@ -1718,6 +1976,10 @@ fun FirstSearchNameNotebookDialog(
     CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
         AlertDialog(
             onDismissRequest = { if (!isSaving) onDismiss() },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1846,6 +2108,10 @@ fun DeletionPermissionDialog(
     CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
         AlertDialog(
             onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

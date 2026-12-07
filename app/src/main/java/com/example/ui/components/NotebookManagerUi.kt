@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -734,6 +735,10 @@ fun NotebookManagerDialog(
         CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
             AlertDialog(
                 onDismissRequest = { notebookToRename = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 520.dp),
                 shape = ControlMetrics.dialog,
                 containerColor = palette.dialogSurface,
                 title = {
@@ -794,6 +799,10 @@ fun NotebookManagerDialog(
         CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
             AlertDialog(
                 onDismissRequest = { notebookToDelete = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 520.dp),
                 shape = ControlMetrics.dialog,
                 containerColor = palette.dialogSurface,
                 title = {
@@ -835,6 +844,10 @@ fun NotebookManagerDialog(
         CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
             AlertDialog(
                 onDismissRequest = { folderToSetPrimary = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 520.dp),
                 shape = ControlMetrics.dialog,
                 containerColor = palette.dialogSurface,
                 title = {
@@ -876,6 +889,10 @@ fun NotebookManagerDialog(
         CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
             AlertDialog(
                 onDismissRequest = { backupToPromote = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 520.dp),
                 shape = ControlMetrics.dialog,
                 containerColor = palette.dialogSurface,
                 icon = {
@@ -938,6 +955,10 @@ fun NotebookManagerDialog(
         CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
             AlertDialog(
                 onDismissRequest = { backupToDelete = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 520.dp),
                 shape = ControlMetrics.dialog,
                 containerColor = palette.dialogSurface,
                 title = {
@@ -1184,11 +1205,17 @@ private fun NotebooksWorkspaceSection(
                                         OutlinedButton(
                                             onClick = onRetryLoadPrimary,
                                             shape = ControlMetrics.shape,
+                                            border = BorderStroke(1.dp, palette.cardBorder),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onSurface),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                             modifier = Modifier
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .testTag("retry_primary_notebooks_button")
                                         ) {
-                                            Text(text = strings.retryLoadButton)
+                                            DialogSingleLineButtonText(
+                                                text = strings.retryLoadButton,
+                                                color = palette.onSurface
+                                            )
                                         }
                                     }
                                 }
@@ -1485,6 +1512,10 @@ private fun NotebooksWorkspaceSection(
         CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
             AlertDialog(
                 onDismissRequest = { pendingBulkDeletePrimaryIds = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 520.dp),
                 shape = ControlMetrics.dialog,
                 containerColor = palette.dialogSurface,
                 title = {
@@ -1526,6 +1557,10 @@ private fun NotebooksWorkspaceSection(
         CompositionLocalProvider(LocalLayoutDirection provides strings.language.layoutDirection) {
             AlertDialog(
                 onDismissRequest = { pendingBulkDeleteExternalEntries = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 520.dp),
                 shape = ControlMetrics.dialog,
                 containerColor = palette.dialogSurface,
                 title = {
@@ -2623,95 +2658,30 @@ private fun BackupsWorkspaceSection(
             }
 
             // Bottom Actions Row (+ Add Folder & Backup Now)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = onAddFolderClick,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.primary),
-                    shape = ControlMetrics.shape,
-                    border = BorderStroke(1.dp, palette.cardBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onSurface),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = palette.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        AutoSizingText(
-                            text = strings.addFolderButton,
-                            maxFontSize = 12.5.sp,
-                            minFontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.onSurface
-                        )
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onBackupNow,
-                    enabled = !isBackingUp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.primary),
-                    shape = ControlMetrics.shape,
-                    border = BorderStroke(
-                        1.dp,
-                        if (!isBackingUp) palette.cardBorder
-                        else palette.cardBorder.copy(alpha = 0.5f)
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
+            AdaptiveDialogActionBar(
+                actions = listOf(
+                    DialogActionItem(
+                        label = strings.addFolderButton,
+                        onClick = onAddFolderClick,
+                        style = DialogActionStyle.OUTLINED,
+                        icon = Icons.Default.Add,
                         contentColor = palette.onSurface,
-                        disabledContentColor = palette.onSurfaceVariant.copy(alpha = 0.5f)
+                        borderColor = palette.cardBorder,
+                        iconTint = palette.primary
                     ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    if (isBackingUp) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = palette.onSurface
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        AutoSizingText(
-                            text = strings.backingUpStatus,
-                            maxFontSize = 12.sp,
-                            minFontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.onSurface
-                        )
-                    } else {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                tint = palette.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            AutoSizingText(
-                                text = strings.backupNowButton,
-                                maxFontSize = 12.5.sp,
-                                minFontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.onSurface
-                            )
-                        }
-                    }
-                }
-            }
+                    DialogActionItem(
+                        label = if (isBackingUp) strings.backingUpStatus else strings.backupNowButton,
+                        onClick = onBackupNow,
+                        style = DialogActionStyle.OUTLINED,
+                        enabled = !isBackingUp,
+                        icon = if (isBackingUp) null else Icons.Default.Refresh,
+                        isLoading = isBackingUp,
+                        contentColor = palette.onSurface,
+                        borderColor = palette.cardBorder,
+                        iconTint = palette.primary
+                    )
+                )
+            )
         }
     }
 }
@@ -2871,64 +2841,37 @@ fun UnifiedTwoButtonBar(
     confirmEnabled: Boolean = true,
     confirmIsDestructive: Boolean = false
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        OutlinedButton(
-            onClick = onCancel,
-            modifier = Modifier
-                .weight(1f)
-                .height(ControlMetrics.primary),
-            shape = ControlMetrics.shape,
-            border = BorderStroke(1.dp, palette.cardBorder),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onSurface),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-        ) {
-            AutoSizingText(
-                text = cancelLabel,
-                maxFontSize = 12.sp,
-                minFontSize = 10.sp,
-                color = palette.onSurface,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
-        val confirmContainerColor = when {
-            confirmIsDestructive -> palette.error
-            else -> palette.primary
-        }
-        val confirmTextColor = when {
-            !confirmEnabled -> palette.onSurfaceVariant.copy(alpha = 0.5f)
-            confirmIsDestructive -> palette.onError
-            else -> palette.onPrimary
-        }
-
-        Button(
-            onClick = onConfirm,
-            enabled = confirmEnabled,
-            modifier = Modifier
-                .weight(1f)
-                .height(ControlMetrics.primary),
-            shape = ControlMetrics.shape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = confirmContainerColor,
-                contentColor = confirmTextColor,
-                disabledContainerColor = palette.cardSurface,
-                disabledContentColor = palette.onSurfaceVariant.copy(alpha = 0.5f)
-            ),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-        ) {
-            AutoSizingText(
-                text = confirmLabel,
-                maxFontSize = 12.sp,
-                minFontSize = 10.sp,
-                color = confirmTextColor,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+    val confirmContainerColor = if (confirmEnabled) {
+        if (confirmIsDestructive) palette.error else palette.primary
+    } else {
+        palette.cardSurface
     }
+    val confirmTextColor = when {
+        !confirmEnabled -> palette.onSurfaceVariant.copy(alpha = 0.5f)
+        confirmIsDestructive -> palette.onError
+        else -> palette.onPrimary
+    }
+
+    AdaptiveDialogActionBar(
+        actions = listOf(
+            DialogActionItem(
+                label = cancelLabel,
+                onClick = onCancel,
+                style = DialogActionStyle.OUTLINED,
+                contentColor = palette.onSurface,
+                borderColor = palette.cardBorder
+            ),
+            DialogActionItem(
+                label = confirmLabel,
+                onClick = onConfirm,
+                style = if (confirmIsDestructive) DialogActionStyle.DESTRUCTIVE else DialogActionStyle.PRIMARY,
+                enabled = confirmEnabled,
+                containerColor = confirmContainerColor,
+                contentColor = confirmTextColor
+            )
+        ),
+        horizontalSpacing = 10.dp
+    )
 }
 
 @Composable

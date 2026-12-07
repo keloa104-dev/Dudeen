@@ -473,56 +473,30 @@ fun HistorySortBottomSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Action Buttons: Cancel & Confirm
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        onSortOptionChanged(HistorySortOption())
-                        onDismissRequest()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.standard)
-                        .testTag("sort_reset_button"),
-                    shape = ControlMetrics.shape,
-                    border = BorderStroke(1.dp, GeoBorder),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = GeoOnSurface),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    AutoSizingText(
-                        text = strings.cancel,
-                        maxFontSize = 12.sp,
-                        minFontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = GeoOnSurface
-                    )
-                }
-
-                Button(
-                    onClick = onDismissRequest,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(ControlMetrics.standard)
-                        .testTag("sort_apply_button"),
-                    shape = ControlMetrics.shape,
-                    colors = ButtonDefaults.buttonColors(
+            AdaptiveDialogActionBar(
+                actions = listOf(
+                    DialogActionItem(
+                        label = strings.cancel,
+                        onClick = {
+                            onSortOptionChanged(HistorySortOption())
+                            onDismissRequest()
+                        },
+                        style = DialogActionStyle.OUTLINED,
+                        testTag = "sort_reset_button",
+                        contentColor = GeoOnSurface,
+                        borderColor = GeoBorder
+                    ),
+                    DialogActionItem(
+                        label = strings.confirm,
+                        onClick = onDismissRequest,
+                        style = DialogActionStyle.PRIMARY,
+                        testTag = "sort_apply_button",
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    AutoSizingText(
-                        text = strings.confirm,
-                        maxFontSize = 12.sp,
-                        minFontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimary
                     )
-                }
-            }
+                ),
+                horizontalSpacing = 10.dp
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
         }
@@ -537,63 +511,37 @@ fun HistorySortBottomSheet(
         DatePickerDialog(
             onDismissRequest = { showDatePickerDialog = false },
             confirmButton = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { showDatePickerDialog = false },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(ControlMetrics.standard),
-                        shape = ControlMetrics.shape,
-                        border = BorderStroke(1.dp, GeoBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = GeoOnSurface),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.cancel,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            color = GeoOnSurface,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val selectedMillis = datePickerState.selectedDateMillis ?: System.currentTimeMillis()
-                            onSortOptionChanged(
-                                currentSortOption.copy(
-                                    field = HistorySortField.DATE,
-                                    dateSortMode = DateSortMode.MANUAL,
-                                    manualDateMillis = selectedMillis
+                AdaptiveDialogActionBar(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    actions = listOf(
+                        DialogActionItem(
+                            label = strings.cancel,
+                            onClick = { showDatePickerDialog = false },
+                            style = DialogActionStyle.OUTLINED,
+                            contentColor = GeoOnSurface,
+                            borderColor = GeoBorder
+                        ),
+                        DialogActionItem(
+                            label = strings.confirm,
+                            onClick = {
+                                val selectedMillis = datePickerState.selectedDateMillis ?: System.currentTimeMillis()
+                                onSortOptionChanged(
+                                    currentSortOption.copy(
+                                        field = HistorySortField.DATE,
+                                        dateSortMode = DateSortMode.MANUAL,
+                                        manualDateMillis = selectedMillis
+                                    )
                                 )
-                            )
-                            showDatePickerDialog = false
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(ControlMetrics.standard)
-                            .testTag("date_picker_confirm"),
-                        shape = ControlMetrics.shape,
-                        colors = ButtonDefaults.buttonColors(
+                                showDatePickerDialog = false
+                            },
+                            style = DialogActionStyle.PRIMARY,
+                            testTag = "date_picker_confirm",
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        AutoSizingText(
-                            text = strings.confirm,
-                            maxFontSize = 12.sp,
-                            minFontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimary
                         )
-                    }
-                }
+                    ),
+                    horizontalSpacing = 10.dp
+                )
             }
         ) {
             DatePicker(state = datePickerState)

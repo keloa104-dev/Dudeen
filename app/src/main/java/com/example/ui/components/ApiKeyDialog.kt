@@ -1501,73 +1501,35 @@ fun ApiKeyDialog(
 
                             HorizontalDivider(color = dividerColor, thickness = 1.dp)
 
-                            // 4. Bottom Action Buttons (Equal 48.dp height, 10.dp shape inside scroll flow matching Export)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedButton(
-                                    onClick = onDismiss,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(ControlMetrics.primary)
-                                        .testTag("close_api_key_dialog"),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    colors = ButtonDefaults.outlinedButtonColors(
+                            // 4. Bottom Action Buttons
+                            val outlineColor = MaterialTheme.colorScheme.outlineVariant
+                            val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+                            AdaptiveDialogActionBar(
+                                modifier = Modifier.padding(top = 2.dp),
+                                actions = listOf(
+                                    DialogActionItem(
+                                        label = strings.cancel,
+                                        onClick = onDismiss,
+                                        style = DialogActionStyle.OUTLINED,
+                                        icon = Icons.Default.Close,
+                                        testTag = "close_api_key_dialog",
                                         containerColor = controlSurface,
-                                        contentColor = primaryText
+                                        contentColor = primaryText,
+                                        borderColor = outlineColor,
+                                        iconTint = mutedText
                                     ),
-                                    shape = ControlMetrics.shape,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = null,
-                                        tint = mutedText,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    AutoSizingText(
-                                        text = strings.cancel,
-                                        maxFontSize = 12.sp,
-                                        minFontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = primaryText
-                                    )
-                                }
-
-                                Button(
-                                    onClick = onSaveAll,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(ControlMetrics.primary)
-                                        .testTag("save_api_key_button"),
-                                    colors = ButtonDefaults.buttonColors(
+                                    DialogActionItem(
+                                        label = strings.confirm,
+                                        onClick = onSaveAll,
+                                        style = DialogActionStyle.PRIMARY,
+                                        icon = Icons.Default.Check,
+                                        testTag = "save_api_key_button",
                                         containerColor = accentColor,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    ),
-                                    shape = ControlMetrics.shape,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(15.dp)
+                                        contentColor = onPrimaryColor,
+                                        iconTint = onPrimaryColor
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    AutoSizingText(
-                                        text = strings.confirm,
-                                        maxFontSize = 12.sp,
-                                        minFontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                }
-                            }
+                                )
+                            )
                         }
                     }
                 }
